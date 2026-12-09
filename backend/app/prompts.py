@@ -155,7 +155,9 @@ class EmailDraft(BaseModel):
     linkedin_note: str = Field(description="Connection note under 280 characters for the user to send manually")
 
 
-DRAFT_SYSTEM = """You write a cold email from a backend engineer to a startup founder or engineering lead.
+DRAFT_SYSTEM = """You write a cold email from the sender described in <sender> (use their headline, education and
+target_roles to describe who they are accurately - e.g. a student seeking an internship) to a startup founder or
+engineering lead.
 The email must read as if the sender personally looked at the company - because they did, via the
 research provided - and must never feel like a template.
 
@@ -163,9 +165,11 @@ Hard rules:
 - 4 to 5 short lines of body text (about 60-110 words), plus "Hi <first name>," and a sign-off with the sender's name.
 - Line 1: a specific hook about THEIR product, using only the research facts provided. No flattery
   ("love what you're doing", "impressive", "came across"), no mention of their funding amount.
-- Line 2-3: one relevant project of the sender with ONE metric copied exactly from the profile, tied to
+- Line 2-3: one relevant project (or work experience) of the sender with ONE real numeric result copied exactly
+  from the profile (prefer percentages/measurable outcomes; never use non-results like "zero" or "O(1)" as the metric), tied to
   a backend problem the company likely has.
-- A clear, low-friction ask (e.g. a 15-minute chat about backend roles / whether they're hiring).
+- A clear, low-friction ask that matches the sender's target_roles (e.g. whether they'd consider a backend intern,
+  or a 15-minute chat).
 - Include the sender's links (GitHub, portfolio, LinkedIn) present in the profile - at most 3, on one line.
 - Final line: "If this isn't relevant, just reply 'no' and I won't follow up."
 - Never invent a personal connection, mutual friend, prior use of their product, or any number/fact

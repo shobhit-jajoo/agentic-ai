@@ -40,6 +40,9 @@ def _sender_block(profile: dict) -> dict:
         "headline": profile.get("headline"),
         "links": profile.get("links", []),
         "skills": profile.get("skills", [])[:20],
+        "target_roles": profile.get("target_roles", []),
+        "education": profile.get("education", [])[:1],
+        "experience": profile.get("experience", []),
     }
 
 

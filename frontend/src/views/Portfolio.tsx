@@ -18,7 +18,7 @@ export function Portfolio({ onChange }: { onChange: () => void }) {
   useEffect(load, [load])
 
   const upload = async (f: File) => {
-    setBusy(true); setMsg('Reading your resume with Claude…')
+    setBusy(true); setMsg('Reading your resume with the AI model…')
     try { await api.upload('/portfolio/upload', f); setMsg('Profile extracted and activated.'); load(); onChange() }
     catch (e) { setMsg((e as Error).message) } finally { setBusy(false) }
   }

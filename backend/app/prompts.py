@@ -1,4 +1,4 @@
-"""Prompts and output schemas for every Claude call."""
+"""Prompts and output schemas for every LLM call."""
 
 from pydantic import BaseModel, Field
 

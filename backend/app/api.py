@@ -458,7 +458,7 @@ async def upload_resume(file: UploadFile = File(...), db: Session = Depends(get_
     except portfolio.ResumeError as e:
         raise HTTPException(400, str(e))
     except LLMError as e:
-        raise HTTPException(502, f"Claude could not read the resume: {e}")
+        raise HTTPException(502, f"The AI model could not read the resume: {e}")
     return resume_out(rv, full=True)
 
 

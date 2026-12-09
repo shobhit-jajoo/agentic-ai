@@ -1,6 +1,5 @@
-"""Portfolio scanner: resume upload -> text -> Claude -> structured profile, versioned."""
+"""Portfolio scanner: resume upload -> text -> LLM -> structured profile, versioned."""
 
-import base64
 import hashlib
 import io
 import logging
@@ -66,23 +65,15 @@ def scan_resume(db: Session, filename: str, data: bytes, activate: bool = True) 
     if len(text.strip()) < 200 and not filename.lower().endswith(".pdf"):
         raise ResumeError("Could not read enough text from the resume")
 
-    if filename.lower().endswith(".pdf"):
-        # Send the PDF itself so Claude sees layout; include the extracted links as text.
-        content = [
-            {
-                "type": "document",
-                "source": {
-                    "type": "base64",
-                    "media_type": "application/pdf",
-                    "data": base64.standard_b64encode(data).decode(),
-                },
-            },
-            {"type": "text", "text": "Extract the profile. Extracted text layer (for links):\n" + text[-3000:]},
-        ]
+    is_pdf = filename.lower().endswith(".pdf")
+    if is_pdf:
+        # Send the PDF itself so the model sees the layout; add the extracted text layer for links.
+        content = "Extract the profile from the attached resume. Extracted text layer (for links):\n" + text[-3000:]
     else:
         content = f"Resume:\n\n{text}"
 
-    profile = get_llm().parse(Profile, system=PORTFOLIO_SYSTEM, content=content, effort="medium")
+    profile = get_llm().parse(Profile, system=PORTFOLIO_SYSTEM, content=content,
+                              pdf=data if is_pdf else None, effort="medium")
     rv = ResumeVersion(
         filename=filename, sha256=digest, raw_text=text, profile=profile.model_dump(), is_active=False
     )

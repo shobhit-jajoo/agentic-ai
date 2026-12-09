@@ -10,7 +10,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5433:5432"  # 5433 on the host so it never clashes with a local Postgres
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U outreach"]
       interval: 5s

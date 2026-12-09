@@ -5,14 +5,14 @@ Guidance for Claude Code when working in this repository.
 ## What this is
 
 A personal, single-user job-outreach agent that runs **locally only**. It discovers newly funded
-startups, filters and researches them with Claude, finds and verifies decision-maker emails within free
+startups, filters and researches them with an LLM (Gemini by default), finds and verifies decision-maker emails within free
 API quotas, drafts personalized emails from the user's own resume, and sends through the user's
 personal Gmail **only after per-draft approval** in a React dashboard. Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Layout
 
-- `backend/app/`: FastAPI app. `api.py` (routes), `models.py` (schema), `prompts.py` (all Claude
-  prompts and Pydantic output schemas), `llm.py` (SDK wrapper), `gmail.py`, `pipeline.py`, `scheduler.py`, `cli.py`
+- `backend/app/`: FastAPI app. `api.py` (routes), `models.py` (schema), `prompts.py` (all LLM
+  prompts and Pydantic output schemas), `llm.py` (Gemini and Anthropic providers behind one interface), `gmail.py`, `pipeline.py`, `scheduler.py`, `cli.py`
 - `backend/app/services/`: `discovery`, `research`, `contacts`, `drafting`, `sending`, `replies`,
   `portfolio`, `suppression`, `quota`
 - `backend/alembic/`: migrations. `frontend/src/views/`: dashboard tabs. `docker-compose.yml`: db, api, web.
@@ -22,7 +22,9 @@ personal Gmail **only after per-draft approval** in a React dashboard. Design: [
 - Tests: `cd backend && uv run pytest` (SQLite in memory, `FakeLLM` and `FakeGmail` in `tests/conftest.py`)
 - New migration: `DATABASE_URL=sqlite:///gen.db uv run alembic revision --autogenerate -m "..."`, then delete gen.db
 - Frontend type-check and build: `cd frontend && npm run build`
-- Full stack: `docker compose up -d --build` → http://127.0.0.1:5173
+- Native run: local PostgreSQL 18 (Windows service, port 5432), `uv run alembic upgrade head`,
+  `uv run uvicorn app.main:app --port 8000`, and `npm run dev` in frontend/ → http://127.0.0.1:5173
+- Docker alternative: `docker compose up -d --build`
 
 ## Hard rules (enforced in code, keep them that way)
 
@@ -46,9 +48,11 @@ personal Gmail **only after per-draft approval** in a React dashboard. Design: [
 
 ## Conventions
 
-- Claude calls go through `LLM.parse(schema, …)` (structured outputs plus server-side refusal fallbacks).
-  The default model is `claude-opus-5-5` (`CLAUDE_MODEL`, `CLAUDE_MODEL_FAST`). Use `effort="low"` for
-  extraction, filtering, and classification, and `medium` for research and drafting.
+- All LLM calls go through `get_llm().parse(schema, system=, content=, pdf=)` and `.web_lookup()`. Never call a
+  provider SDK elsewhere. `LLM_PROVIDER=gemini` (default; `GeminiLLM`: JSON-schema structured output with
+  `$ref`s inlined, client-side pacing via `GEMINI_MIN_INTERVAL_SECONDS` for free-tier RPM, and backoff on
+  429/5xx; model `gemini-flash-latest`) or `anthropic` (`AnthropicLLM`, `claude-opus-5-5`). `effort` applies only
+  to Anthropic.
 - Pipeline stages are idempotent and resumable: companies move through statuses
   `new → qualified/rejected → researched → contacts_found/no_contacts`, and articles are recorded in `source_articles`.
 - Stored datetimes are UTC. Use `sending.as_utc()` before comparing values read from SQLite.
@@ -59,6 +63,7 @@ personal Gmail **only after per-draft approval** in a React dashboard. Design: [
 - Sources: Inc42 and Entrackr via RSS plus Claude extraction; YC via the free yc-oss JSON (recent batches plus
   small, hiring, early-stage older companies); Wellfound manual only. Targets Indian and global startups.
 - Free tiers only (Hunter, Apollo, free methods). Personal Gmail. Everything local; no cloud deployment.
+- LLM: Gemini API (the user's choice, free tier), with Claude kept as an option. Database: the user's local PostgreSQL; Docker is optional.
 - The portfolio scanner stores every resume upload as a version (`resume_versions`); the active one drives drafts.
 - 6th table `suppressions` added. Supporting tables: `resume_versions`, `api_usage`, `source_articles`.
 - Stack: Python, FastAPI, SQLAlchemy, Alembic, uv, React and Vite, Postgres with Docker named volumes.

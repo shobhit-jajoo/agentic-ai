@@ -1,7 +1,7 @@
 """Discover recently funded startups from free sources.
 
-- Inc42 "Funding Galore" weekly roundups (RSS with full article text) -> Claude extraction
-- Entrackr RSS funding news -> keyword pre-filter -> batched Claude extraction
+- Inc42 "Funding Galore" weekly roundups (RSS with full article text) -> LLM extraction
+- Entrackr RSS funding news -> keyword pre-filter -> batched LLM extraction
 - YC directory via the free yc-oss JSON mirror (recent batches + small hiring older companies)
 - Manual import (CSV / list) for Wellfound and anything else
 """

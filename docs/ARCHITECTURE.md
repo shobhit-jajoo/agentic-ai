@@ -64,11 +64,11 @@ the draft was claimed atomically (`UPDATE … WHERE status='approved'`), the con
 domain) and has the right status, the daily cap is not reached, the time is inside the send window, no one else at the
 same company was emailed in the last 3 days, and a follow-up only goes out when the initial email got no reply.
 
-## Claude usage
+## LLM usage
 
-`app/llm.py` wraps `client.messages.parse()` with Pydantic schemas (structured outputs). The default model is
-`claude-opus-5-5`, set by `CLAUDE_MODEL` and `CLAUDE_MODEL_FAST` (the high-volume extraction, filter, and reply
-classification steps run at `low` effort). Anti-fabrication: research returns `facts` with source quotes. Drafts may
+`app/llm.py` has two providers behind one interface: `GeminiLLM` (default, `gemini-flash-latest`, JSON-schema
+structured output, paced for free-tier rate limits) and `AnthropicLLM` (`claude-opus-5-5`). Select one with `LLM_PROVIDER`.
+Every call returns a validated Pydantic object. Anti-fabrication: research returns `facts` with source quotes. Drafts may
 use only those facts and your profile. A post-check flags any number or link in a draft that doesn't appear in
 the facts or your profile.
 

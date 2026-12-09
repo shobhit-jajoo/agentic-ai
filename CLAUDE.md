@@ -87,4 +87,6 @@ personal Gmail **only after per-draft approval** in a React dashboard. Design: [
   emails it returns (bulk upload is no cheaper), a verification costs 0.5. Companies tab: select companies and
   look them up with Hunter (`POST /companies/hunter-lookup`); `source_meta.hunter` marks searched ones.
   Review lists verified addresses first.
+- Emails go out as plain text plus an HTML version where a line of only links (portfolio, LinkedIn, GitHub) shows as
+  small buttons (`EMAIL_LINK_BUTTONS`, `services/email_html.py`). `start-agent.bat` starts the backend at login.
 - Remote: https://github.com/shobhit-jajoo/agentic-ai

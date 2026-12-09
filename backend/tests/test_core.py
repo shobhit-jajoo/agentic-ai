@@ -364,3 +364,25 @@ def test_gmail_message_carries_attachment(monkeypatch):
     msg = email.message_from_bytes(base64.urlsafe_b64decode(captured["raw"]))
     parts = [p for p in msg.walk() if p.get_filename()]
     assert parts[0].get_filename() == "Asha_CV.pdf" and parts[0].get_content_type() == "application/pdf"
+
+
+def test_link_line_becomes_buttons():
+    from app.services.email_html import render_html
+
+    body = ("Hi Ravi,\n\nSee <my> work at https://x.dev/blog today.\n\n"
+            "https://shobhitjajoo.in/ | https://www.linkedin.com/in/shobhit-jajoo/ | github.com/shobhit-jajoo\n\nBest")
+    out = render_html(body, [{"label": "portfolio", "url": "https://shobhitjajoo.in/"}])
+    assert ">Portfolio</a>" in out and ">LinkedIn</a>" in out and ">GitHub</a>" in out
+    assert 'href="https://github.com/shobhit-jajoo"' in out
+    assert '<a href="https://x.dev/blog">https://x.dev/blog</a>' in out  # inline link stays visible
+    assert "&lt;my&gt;" in out  # text is escaped
+
+
+def test_sent_email_has_html_with_buttons(db, gmail, contact, resume):
+    sending._next_send_at = None
+    d = _approved(db, contact)
+    d.body = "Hi Ravi,\n\ngithub.com/ashadev\n\nAsha"
+    db.commit()
+    sending.send_draft(db, d)
+    assert gmail.sent[-1]["body"] == d.body  # plain text unchanged
+    assert ">GitHub</a>" in gmail.sent[-1]["html"]

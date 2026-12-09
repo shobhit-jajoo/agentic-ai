@@ -93,7 +93,8 @@ class GmailClient:
         return self._me
 
     def send(self, *, to: str, subject: str, body: str, thread_id: str | None = None,
-             in_reply_to: str | None = None, attachment: tuple[str, bytes] | None = None) -> dict:
+             in_reply_to: str | None = None, attachment: tuple[str, bytes] | None = None,
+             html: str | None = None) -> dict:
         s = get_settings()
         msg = EmailMessage()
         sender = s.gmail_sender or self.my_email()
@@ -105,6 +106,8 @@ class GmailClient:
             msg["In-Reply-To"] = in_reply_to
             msg["References"] = in_reply_to
         msg.set_content(body)
+        if html:  # same text; email apps that show HTML get link buttons, the rest get the plain text
+            msg.add_alternative(html, subtype="html")
         if attachment:
             name, data = attachment
             ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"

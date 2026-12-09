@@ -75,6 +75,7 @@ class Settings(BaseSettings):
     max_gap_minutes: int = 15
     company_cooldown_days: int = 3  # don't email two people at one company within N days
     followup_after_days: int = 5
+    email_link_buttons: bool = True  # also send an HTML version where a line of links shows as buttons
     attach_resume: bool = True  # attach the uploaded resume file to every email (sending refuses without it)
 
     # Discovery

@@ -118,11 +118,21 @@ def send_draft(db: Session, draft: Draft) -> EmailSent:
     if draft.kind == "followup":
         initial = db.scalar(select(EmailSent).where(EmailSent.contact_id == contact.id, EmailSent.kind == "initial"))
         thread_id, in_reply_to = initial.gmail_thread_id, initial.rfc_message_id
-    rv = resume_attachment(db, draft) if get_settings().attach_resume else None
+    s = get_settings()
+    rv = resume_attachment(db, draft) if s.attach_resume else None
     attachment = (rv.filename, rv.file_data) if rv else None
+    html = None
+    if s.email_link_buttons:
+        from app.services.email_html import render_html
+
+        profile_rv = rv
+        if profile_rv is None and draft.resume_version_id:
+            profile_rv = db.get(ResumeVersion, draft.resume_version_id)
+        html = render_html(draft.body, (profile_rv.profile if profile_rv else {}).get("links"))
     try:
         res = get_gmail().send(to=contact.email, subject=draft.subject, body=draft.body,
-                               thread_id=thread_id, in_reply_to=in_reply_to, attachment=attachment)
+                               thread_id=thread_id, in_reply_to=in_reply_to, attachment=attachment,
+                               html=html)
     except Exception as e:
         draft.status, draft.error = DraftStatus.FAILED, f"send failed: {e}"[:1000]
         db.commit()

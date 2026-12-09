@@ -62,11 +62,11 @@ class FakeGmail:
     def my_email(self):
         return "asha@gmail.com"
 
-    def send(self, *, to, subject, body, thread_id=None, in_reply_to=None, attachment=None):
+    def send(self, *, to, subject, body, thread_id=None, in_reply_to=None, attachment=None, html=None):
         self.n += 1
         mid, tid = f"m{self.n}", thread_id or f"t{self.n}"
         self.sent.append({"to": to, "subject": subject, "body": body, "thread_id": tid, "in_reply_to": in_reply_to,
-                          "attachment": attachment})
+                          "attachment": attachment, "html": html})
         self.threads.setdefault(tid, []).append(
             {"id": mid, "threadId": tid, "from": "asha@gmail.com", "subject": subject,
              "internal_date_ms": 0, "snippet": body[:50], "body": body, "labels": []})

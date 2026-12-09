@@ -68,7 +68,7 @@ function DraftCard({ draft, onDone }: { draft: Draft; onDone: () => void }) {
           <div className="meta">
             {c.full_name ?? c.email} · {c.title ?? c.role}{' '}
             <span className={`pill d-${c.deliverability}`}>{c.deliverability}</span>
-            <span className="pill">{c.email_source}</span>
+            <span className="pill" title="How the address was found; the coloured label is whether it is verified">via {c.email_source}</span>
             {draft.company.website && <> · <a href={draft.company.website} target="_blank" rel="noreferrer">website</a></>}
             {c.linkedin_url && <> · <a href={c.linkedin_url} target="_blank" rel="noreferrer">LinkedIn</a></>}
           </div>

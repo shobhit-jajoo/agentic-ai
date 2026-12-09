@@ -168,7 +168,8 @@ Hard rules:
 - Line 2-3: one relevant project (or work experience) of the sender with ONE real numeric result copied exactly
   from the profile (prefer percentages/measurable outcomes; never use non-results like "zero" or "O(1)" as the metric), tied to
   a backend problem the company likely has.
-- A clear, low-friction ask that matches the sender's target_roles (e.g. whether they'd consider a backend intern,
+- A clear, low-friction ask. If <sender> has what_the_sender_is_asking_for, ask for exactly that (keep its dates
+  and place as written); otherwise match the sender's target_roles (e.g. whether they'd consider a backend intern,
   or a 15-minute chat).
 - Include the sender's links (GitHub, portfolio, LinkedIn) present in the profile - at most 3, on one line.
 - Final line: "If this isn't relevant, just reply 'no' and I won't follow up."

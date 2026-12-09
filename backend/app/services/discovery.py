@@ -79,6 +79,25 @@ def within_lookback(d: date | None) -> bool:
     return d >= date.today() - timedelta(days=get_settings().funding_lookback_days)
 
 
+def _terms_hit(text: str | None, terms: list[str]) -> bool:
+    t = (text or "").lower()
+    return any(re.search(rf"\b{re.escape(term.lower())}\b", t) for term in terms)
+
+
+def location_allowed(location: str | None) -> bool | None:
+    """True/False when the location says; None when it's unknown. Always True if no target is set."""
+    terms = get_settings().target_location_terms
+    if not terms:
+        return True
+    if not (location or "").strip():
+        return None
+    return _terms_hit(location, terms)
+
+
+def location_preferred(location: str | None) -> bool:
+    return _terms_hit(location, get_settings().preferred_location_terms)
+
+
 def _parse_date(s: str | None) -> date | None:
     if not s:
         return None
@@ -217,9 +236,13 @@ def from_yc(db: Session) -> list[Candidate]:
             recent += c.get(url).json()
         older = c.get(YC_HIRING).json()
 
+    def where(co: dict) -> str:
+        return "; ".join([co.get("all_locations") or "", *(co.get("regions") or [])])
+
     def ok(co: dict) -> bool:
         return (
-            co.get("status") == "Active"
+            location_allowed(where(co)) is True
+            and co.get("status") == "Active"
             and co.get("website")
             and "Hardware" not in (co.get("tags") or [])
             and co.get("industry") not in ("Industrials", "Real Estate and Construction")
@@ -231,6 +254,7 @@ def from_yc(db: Session) -> list[Candidate]:
         x for x in older
         if ok(x) and x.get("stage") == "Early" and (x.get("team_size") or 999) <= s.yc_older_max_team_size
     ]
+    pool.sort(key=lambda co: not location_preferred(where(co)))  # stable: keeps recent-first within each group
     for co in pool:
         key = normalize_domain(co.get("website"))
         if not key or key in seen:
@@ -299,6 +323,9 @@ def save_candidates(db: Session, cands: list[Candidate], *, require_funding_filt
             if not stage_allowed(c.stage) or not within_lookback(c.funding_date):
                 log.info("skip %s: stage=%s date=%s", c.name, c.stage, c.funding_date)
                 continue
+        if c.source != "manual" and location_allowed(c.location) is False:
+            log.info("skip %s: location %r is outside %s", c.name, c.location, get_settings().target_region)
+            continue
         if _exists(db, c.name, domain) or domain_suppressed(db, domain):
             continue
         co = Company(

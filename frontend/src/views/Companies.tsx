@@ -19,6 +19,15 @@ export function Companies() {
     catch (e) { setMsg((e as Error).message) }
   }
 
+  const deleteArchived = async () => {
+    if (!confirm(`Permanently delete ${rows.length} archived companies with their contacts and drafts?`)) return
+    try {
+      const r = await api.post<{ deleted: number; kept_emailed: number }>('/companies/delete-archived')
+      setMsg(`Deleted ${r.deleted}${r.kept_emailed ? `, kept ${r.kept_emailed} already emailed` : ''}`)
+      setOpen(null); load()
+    } catch (e) { setMsg((e as Error).message) }
+  }
+
   return (
     <section className="split">
       <div>
@@ -27,6 +36,8 @@ export function Companies() {
             {STATUSES.map(s => <option key={s} value={s}>{s || 'all statuses'}</option>)}
           </select>
           <span className="muted">{rows.length} companies</span>
+          {status === 'archived' && rows.length > 0 && <button className="danger" onClick={deleteArchived}>Delete all archived</button>}
+          {msg && <span className="muted">{msg}</span>}
         </div>
         <table>
           <thead><tr><th>Company</th><th>Source</th><th>Round</th><th>Status</th></tr></thead>
@@ -45,15 +56,15 @@ export function Companies() {
           <summary>Import companies manually (e.g. from Wellfound)</summary>
           <p className="muted small">CSV with a header row: <code>name,website,description,stage,amount,date,source_url</code></p>
           <textarea rows={5} value={csv} onChange={e => setCsv(e.target.value)} placeholder={'name,website\nAcme,acme.dev'} />
-          <button onClick={importCsv} disabled={!csv.trim()}>Import</button> {msg && <span className="muted">{msg}</span>}
+          <button onClick={importCsv} disabled={!csv.trim()}>Import</button>
         </details>
       </div>
-      {open && <CompanyDetail c={open} onChange={() => { openCompany(open.id); load() }} />}
+      {open && <CompanyDetail key={open.id} c={open} onChange={() => { openCompany(open.id); load() }} onDeleted={() => { setOpen(null); load() }} />}
     </section>
   )
 }
 
-function CompanyDetail({ c, onChange }: { c: Company; onChange: () => void }) {
+function CompanyDetail({ c, onChange, onDeleted }: { c: Company; onChange: () => void; onDeleted: () => void }) {
   const [website, setWebsite] = useState(c.website ?? '')
   const [contact, setContact] = useState({ full_name: '', email: '', title: '' })
   const [err, setErr] = useState<string | null>(null)
@@ -91,6 +102,10 @@ function CompanyDetail({ c, onChange }: { c: Company; onChange: () => void }) {
         {c.status === 'rejected' && <button onClick={() => run(() => api.patch(`/companies/${c.id}`, { status: 'qualified' }))}>Override filter</button>}
         {['error', 'archived'].includes(c.status) && <button onClick={() => run(() => api.patch(`/companies/${c.id}`, { status: 'new' }))}>Re-process</button>}
         {c.status !== 'archived' && <button className="danger" onClick={() => run(() => api.patch(`/companies/${c.id}`, { status: 'archived' }))}>Archive</button>}
+        {c.status === 'archived' && <button className="danger" onClick={async () => {
+          if (!confirm(`Permanently delete ${c.name} with its contacts and drafts?`)) return
+          setErr(null); try { await api.del(`/companies/${c.id}`); onDeleted() } catch (e) { setErr((e as Error).message) }
+        }}>Delete</button>}
       </div>
       {err && <div className="banner error">{err}</div>}
     </aside>

@@ -24,7 +24,7 @@ export type Draft = {
   id: number; kind: 'initial' | 'followup'; subject: string; body: string; linkedin_note: string | null
   project_used: string | null; facts_used: string[] | null; warnings: string[]; status: string
   edited: boolean; force_unverified: boolean; error: string | null; created_at: string
-  contact: Contact; company: Company; research: Research | null
+  contact: Contact; company: Company; research: Research | null; attachment: string | null
 }
 
 export type Quota = { provider: string; operation: string; used: number; limit: number; disabled_reason: string | null }

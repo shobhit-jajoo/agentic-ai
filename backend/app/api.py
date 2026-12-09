@@ -7,7 +7,7 @@ from datetime import timezone
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app import pipeline, scheduler
@@ -78,7 +78,19 @@ def draft_out(d: Draft) -> dict:
         "created_at": _dt(d.created_at), "approved_at": _dt(d.approved_at),
         "contact": contact_out(c), "company": company_out(c.company, full=False),
         "research": c.company.research,
+        "attachment": _attachment_name(d),
     }
+
+
+def _attachment_name(d: Draft) -> str | None:
+    from sqlalchemy.orm import object_session
+
+    from app.services.sending import resume_attachment
+
+    if not get_settings().attach_resume:
+        return None
+    rv = resume_attachment(object_session(d), d)
+    return rv.filename if rv else None
 
 
 # ------------------------------------------------------------------ status
@@ -199,6 +211,39 @@ def patch_company(cid: int, body: CompanyPatch, db: Session = Depends(get_db)):
     return company_out(c)
 
 
+def _delete_archived(db: Session, ids: list[int]) -> dict:
+    """Delete archived companies with their contacts and drafts. Companies we already emailed are kept:
+    their sent emails drive the company cooldown, follow-ups and reply tracking."""
+    emailed = set(db.scalars(select(Contact.company_id).join(EmailSent, EmailSent.contact_id == Contact.id)))
+    doomed = [i for i in ids if i not in emailed]
+    if doomed:
+        contact_ids = select(Contact.id).where(Contact.company_id.in_(doomed))
+        db.execute(delete(Draft).where(Draft.contact_id.in_(contact_ids)))
+        db.execute(delete(Contact).where(Contact.company_id.in_(doomed)))
+        db.execute(delete(Company).where(Company.id.in_(doomed)))
+    db.commit()
+    return {"deleted": len(doomed), "kept_emailed": len(ids) - len(doomed)}
+
+
+@router.delete("/companies/{cid}")
+def delete_company(cid: int, db: Session = Depends(get_db)):
+    c = db.get(Company, cid)
+    if not c:
+        raise HTTPException(404)
+    if c.status != CompanyStatus.ARCHIVED:
+        raise HTTPException(400, "archive the company before deleting it")
+    r = _delete_archived(db, [cid])
+    if not r["deleted"]:
+        raise HTTPException(400, "this company was already emailed, so it is kept (sending history)")
+    return r
+
+
+@router.post("/companies/delete-archived")
+def delete_archived_companies(db: Session = Depends(get_db)):
+    ids = list(db.scalars(select(Company.id).where(Company.status == CompanyStatus.ARCHIVED)))
+    return _delete_archived(db, ids)
+
+
 class ImportRequest(BaseModel):
     csv_text: str  # header: name,website,description,stage,amount,date,source_url
 
@@ -256,6 +301,37 @@ def add_contact(body: ContactCreate, db: Session = Depends(get_db)):
 class ContactPatch(BaseModel):
     status: str | None = None
     notes: str | None = None
+    email: str | None = None  # change the recipient (only before anything was sent to this contact)
+
+
+def _change_contact_email(db: Session, c: Contact, new: str) -> None:
+    from app.services.contacts import hunter_verify
+    from app.utils import EMAIL_RE
+
+    new = new.strip().lower()
+    if not EMAIL_RE.fullmatch(new):
+        raise HTTPException(400, "That doesn't look like an email address")
+    if new == c.email:
+        return
+    if db.scalar(select(EmailSent.id).where(EmailSent.contact_id == c.id)) or db.scalar(
+            select(Draft.id).where(Draft.contact_id == c.id, Draft.status == DraftStatus.SENDING)):
+        raise HTTPException(400, "This contact was already emailed; a follow-up must go to the same address")
+    if is_suppressed(db, new):
+        raise HTTPException(400, "This email or domain is on the suppression list")
+    if db.scalar(select(Contact.id).where(Contact.email == new, Contact.id != c.id)):
+        raise HTTPException(409, "Another contact already has this email")
+    v = hunter_verify(db, new)  # 1 verification credit if available
+    if v == Deliverability.INVALID:
+        raise HTTPException(400, "Hunter says this address does not exist")
+    # You typed it yourself: trust it unless Hunter confirmed it
+    c.email, c.email_source = new, "manual"
+    c.deliverability = Deliverability.VALID if v == Deliverability.VALID else Deliverability.LIKELY
+    c.verification_detail = {"verified": "hunter" if v else "unavailable", "changed_in_review": True}
+    # A new recipient needs a fresh approval
+    for d in db.scalars(select(Draft).where(
+            Draft.contact_id == c.id,
+            Draft.status.in_([DraftStatus.PENDING, DraftStatus.APPROVED, DraftStatus.FAILED]))):
+        d.status, d.approved_at, d.force_unverified, d.error = DraftStatus.PENDING, None, False, None
 
 
 @router.patch("/contacts/{cid}")
@@ -265,6 +341,8 @@ def patch_contact(cid: int, body: ContactPatch, db: Session = Depends(get_db)):
         raise HTTPException(404)
     if body.notes is not None:
         c.notes = body.notes
+    if body.email:
+        _change_contact_email(db, c, body.email)
     if body.status:
         allowed = {ContactStatus.REPLIED, ContactStatus.INTERVIEW, ContactStatus.REJECTED, ContactStatus.DO_NOT_CONTACT}
         if body.status not in allowed:

@@ -8,6 +8,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.llm import LLMError, get_llm
 from app.models import Company, CompanyStatus
 from app.prompts import (
@@ -17,6 +18,7 @@ from app.prompts import (
     FilterVerdict,
     Research,
 )
+from app.services.discovery import location_allowed
 from app.services.portfolio import get_active
 from app.utils import fetch_site, html_to_text, http_client, normalize_domain, normalize_url
 
@@ -106,6 +108,12 @@ def gather_text(co: Company) -> tuple[str, list[str]]:
 
 
 def filter_and_research(db: Session, co: Company) -> None:
+    settings = get_settings()
+    if co.status != CompanyStatus.QUALIFIED and location_allowed(co.location) is False:
+        co.status, co.filter_fit = CompanyStatus.REJECTED, False
+        co.filter_reason = f"Based outside {settings.target_region} ({co.location})"
+        db.commit()
+        return
     if not ensure_website(db, co):
         if co.status != CompanyStatus.ARCHIVED:
             co.status, co.error = CompanyStatus.ERROR, "website not found"
@@ -120,8 +128,12 @@ def filter_and_research(db: Session, co: Company) -> None:
 
     llm = get_llm()
     if co.status != CompanyStatus.QUALIFIED:  # already-qualified companies only need research
+        system = FILTER_SYSTEM
+        if settings.target_location_terms:
+            system += (f"\nThe sender only wants companies based in {settings.target_region}. fit = false if the text "
+                       f"shows the company is based outside {settings.target_region} with no team there.")
         verdict = llm.parse(
-            FilterVerdict, system=FILTER_SYSTEM, content=_company_header(co) + "\n" + text[:20000],
+            FilterVerdict, system=system, content=_company_header(co) + "\n" + text[:20000],
             fast=True, effort="low", max_tokens=2000,
         )
         if not verdict.website_matches_company and (co.source_meta or {}).get("website_guessed"):

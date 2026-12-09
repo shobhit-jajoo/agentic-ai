@@ -35,7 +35,9 @@ def fabrication_warnings(body: str, *, grounding: str, research: dict | None) ->
 
 
 def _sender_block(profile: dict) -> dict:
+    ask = get_settings().outreach_ask.strip()
     return {
+        **({"what_the_sender_is_asking_for": ask} if ask else {}),
         "name": profile.get("full_name"),
         "headline": profile.get("headline"),
         "links": profile.get("links", []),
@@ -93,7 +95,7 @@ Write the email to {first_name}."""
     out = get_llm().parse(EmailDraft, system=DRAFT_SYSTEM, content=content, effort="medium", max_tokens=4000)
 
     grounding = profile_corpus(rv) + json.dumps(research) + " ".join(
-        str(x) for x in (co.funding_amount, co.description) if x
+        str(x) for x in (co.funding_amount, co.description, get_settings().outreach_ask) if x
     )
     warnings = fabrication_warnings(out.body + " " + out.subject, grounding=grounding, research=research)
     if contact.deliverability == Deliverability.UNVERIFIED:

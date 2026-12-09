@@ -62,10 +62,11 @@ class FakeGmail:
     def my_email(self):
         return "asha@gmail.com"
 
-    def send(self, *, to, subject, body, thread_id=None, in_reply_to=None):
+    def send(self, *, to, subject, body, thread_id=None, in_reply_to=None, attachment=None):
         self.n += 1
         mid, tid = f"m{self.n}", thread_id or f"t{self.n}"
-        self.sent.append({"to": to, "subject": subject, "body": body, "thread_id": tid, "in_reply_to": in_reply_to})
+        self.sent.append({"to": to, "subject": subject, "body": body, "thread_id": tid, "in_reply_to": in_reply_to,
+                          "attachment": attachment})
         self.threads.setdefault(tid, []).append(
             {"id": mid, "threadId": tid, "from": "asha@gmail.com", "subject": subject,
              "internal_date_ms": 0, "snippet": body[:50], "body": body, "labels": []})
@@ -124,7 +125,7 @@ def gmail():
 @pytest.fixture()
 def resume(db):
     rv = ResumeVersion(filename="cv.txt", sha256="x" * 64, raw_text="Asha Dev github.com/ashadev 12k requests/sec",
-                       profile=PROFILE, is_active=True)
+                       profile=PROFILE, is_active=True, file_data=b"resume file")
     db.add(rv)
     db.commit()
     return rv

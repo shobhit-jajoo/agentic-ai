@@ -264,8 +264,12 @@ def find_contacts(db: Session, co: Company) -> list[Contact]:
             v = hunter_verify(db, p.email)
             if v:
                 p.deliverability, p.detail["verified"] = v, "hunter"
-        if p.deliverability != Deliverability.INVALID:
-            chosen.append(p)
+        if p.deliverability == Deliverability.INVALID:
+            continue
+        if s.require_verified_emails and p.deliverability not in (Deliverability.VALID, Deliverability.LIKELY):
+            log.info("skip %s at %s: email could not be verified", p.full_name, domain)
+            continue
+        chosen.append(p)
 
     saved = []
     for p in chosen:
@@ -284,7 +288,8 @@ def find_contacts(db: Session, co: Company) -> list[Contact]:
         saved.append(c)
     co.status = CompanyStatus.CONTACTS_FOUND if saved else CompanyStatus.NO_CONTACTS
     if not saved:
-        co.error = "no named founder/CTO with a usable email (add one manually from the dashboard)"
+        co.error = ("no named founder/CTO with a verified email (Hunter credits may be used up; "
+                    "add one manually from the dashboard)")
     db.commit()
     return saved
 
@@ -309,7 +314,9 @@ def _guess_and_verify(db: Session, p: Cand, domain: str) -> None:
             return
         rejected.add(guess)
     fallback = apply_pattern(COMMON_PATTERNS[0], p.first, p.last, domain)
-    if fallback and fallback not in rejected:
+    if get_settings().require_verified_emails:
+        p.email = None  # no unverified guesses
+    elif fallback and fallback not in rejected:
         p.email, p.source, p.deliverability = fallback, "pattern", Deliverability.UNVERIFIED
         p.detail["verified"] = "unavailable"  # don't retry verification in the caller
     else:

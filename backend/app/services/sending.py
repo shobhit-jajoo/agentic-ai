@@ -15,7 +15,9 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.gmail import get_gmail
-from app.models import Contact, ContactStatus, Deliverability, Draft, DraftStatus, EmailSent, utcnow
+from app.models import (
+    Contact, ContactStatus, Deliverability, Draft, DraftStatus, EmailSent, ResumeVersion, utcnow,
+)
 from app.services.suppression import is_suppressed
 
 log = logging.getLogger(__name__)
@@ -44,6 +46,15 @@ def sent_today(db: Session, now: datetime | None = None) -> int:
     start_local = now.replace(hour=0, minute=0, second=0, microsecond=0)
     start_utc = start_local.astimezone(timezone.utc)
     return db.scalar(select(func.count(EmailSent.id)).where(EmailSent.sent_at >= start_utc)) or 0
+
+
+def resume_attachment(db: Session, draft: Draft) -> ResumeVersion | None:
+    """The resume file to attach: the version the draft was written from, else the active one."""
+    for rv in (db.get(ResumeVersion, draft.resume_version_id) if draft.resume_version_id else None,
+               db.scalar(select(ResumeVersion).where(ResumeVersion.is_active.is_(True)))):
+        if rv is not None and rv.file_data:
+            return rv
+    return None
 
 
 def check_sendable(db: Session, draft: Draft) -> str | None:
@@ -83,6 +94,8 @@ def check_sendable(db: Session, draft: Draft) -> str | None:
             return "follow-up already sent"
     if sent_today(db) >= s.daily_send_limit:
         return "daily send limit reached"
+    if s.attach_resume and resume_attachment(db, draft) is None:
+        return "no resume file to attach: upload your resume again on the Portfolio tab"
     return None
 
 
@@ -105,9 +118,11 @@ def send_draft(db: Session, draft: Draft) -> EmailSent:
     if draft.kind == "followup":
         initial = db.scalar(select(EmailSent).where(EmailSent.contact_id == contact.id, EmailSent.kind == "initial"))
         thread_id, in_reply_to = initial.gmail_thread_id, initial.rfc_message_id
+    rv = resume_attachment(db, draft) if get_settings().attach_resume else None
+    attachment = (rv.filename, rv.file_data) if rv else None
     try:
         res = get_gmail().send(to=contact.email, subject=draft.subject, body=draft.body,
-                               thread_id=thread_id, in_reply_to=in_reply_to)
+                               thread_id=thread_id, in_reply_to=in_reply_to, attachment=attachment)
     except Exception as e:
         draft.status, draft.error = DraftStatus.FAILED, f"send failed: {e}"[:1000]
         db.commit()

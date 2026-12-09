@@ -6,6 +6,7 @@ Run once on your laptop:  uv run python -m app.cli gmail-auth
 """
 
 import base64
+import mimetypes
 import logging
 import os
 from email.message import EmailMessage
@@ -92,7 +93,7 @@ class GmailClient:
         return self._me
 
     def send(self, *, to: str, subject: str, body: str, thread_id: str | None = None,
-             in_reply_to: str | None = None) -> dict:
+             in_reply_to: str | None = None, attachment: tuple[str, bytes] | None = None) -> dict:
         s = get_settings()
         msg = EmailMessage()
         sender = s.gmail_sender or self.my_email()
@@ -104,6 +105,11 @@ class GmailClient:
             msg["In-Reply-To"] = in_reply_to
             msg["References"] = in_reply_to
         msg.set_content(body)
+        if attachment:
+            name, data = attachment
+            ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            maintype, subtype = ctype.split("/", 1)
+            msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=name)
         payload = {"raw": base64.urlsafe_b64encode(msg.as_bytes()).decode()}
         if thread_id:
             payload["threadId"] = thread_id

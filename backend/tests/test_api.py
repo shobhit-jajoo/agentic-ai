@@ -63,3 +63,52 @@ def test_manual_import_and_stats(db):
     assert r.json() == {"rows": 1, "saved": 1}
     s = c.get("/api/stats").json()
     assert s["companies"] == 1 and s["drafts_pending"] == 0
+
+
+def test_delete_archived_companies_keeps_emailed_ones(db, company, contact):
+    from app.models import Company, Contact, EmailSent
+
+    c = _client(db)
+    assert c.delete(f"/api/companies/{company.id}").status_code == 400  # must be archived first
+
+    other = Company(name="Old Co", normalized_name="oldco", domain="old.co", source="yc", status="archived")
+    db.add(other)
+    db.flush()
+    oc = Contact(company_id=other.id, full_name="A B", email="a@old.co", email_source="guess")
+    db.add(oc)
+    db.flush()
+    db.add(Draft(contact_id=oc.id, kind="initial", subject="s", body="b"))
+    # the fixture company was emailed, then archived: it must survive (sending history)
+    d = Draft(contact_id=contact.id, kind="initial", subject="s", body="b", status="sent")
+    db.add(d)
+    db.flush()
+    db.add(EmailSent(draft_id=d.id, contact_id=contact.id, kind="initial", to_email=contact.email,
+                     subject="s", gmail_message_id="m1", gmail_thread_id="t1"))
+    company.status = "archived"
+    db.commit()
+
+    assert c.post("/api/companies/delete-archived").json() == {"deleted": 1, "kept_emailed": 1}
+    db.expire_all()
+    assert db.get(Company, other.id) is None and db.get(Company, company.id) is not None
+    assert db.query(Contact).filter_by(company_id=other.id).count() == 0
+    assert c.delete(f"/api/companies/{company.id}").status_code == 400
+
+
+def test_change_recipient_in_review(db, contact, monkeypatch):
+    from app.services import contacts as contacts_svc
+
+    monkeypatch.setattr(contacts_svc, "hunter_verify", lambda db, e: None)  # no credits
+    c = _client(db)
+    d = Draft(contact_id=contact.id, kind="initial", subject="s", body="b", status="approved")
+    db.add(d)
+    db.commit()
+
+    assert c.patch(f"/api/contacts/{contact.id}", json={"email": "not an email"}).status_code == 400
+    r = c.patch(f"/api/contacts/{contact.id}", json={"email": " Ravi.K@AcmePay.com "})
+    assert r.status_code == 200 and r.json()["email"] == "ravi.k@acmepay.com"
+    db.refresh(d)
+    assert d.status == "pending_review"  # new recipient needs a fresh approval
+    assert c.get("/api/drafts").json()[0]["contact"]["email"] == "ravi.k@acmepay.com"
+
+    monkeypatch.setattr(contacts_svc, "hunter_verify", lambda db, e: "invalid")
+    assert c.patch(f"/api/contacts/{contact.id}", json={"email": "nobody@acmepay.com"}).status_code == 400

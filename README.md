@@ -37,11 +37,13 @@ Runs entirely on your laptop: FastAPI, PostgreSQL, Gemini API (or Claude), Gmail
 - A Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey) (the free tier works).
   Note: on the free tier, Google may use prompts to improve its products. Your resume and the
   public company data are sent to it.
+- Faster free alternative: a [Groq API key](https://console.groq.com/keys) (free, no card). Set `LLM_PROVIDER=groq` and `GROQ_API_KEY`; Gemini stays as the fallback.
+  Groq's free tier has daily token limits, so busy days fall back to Gemini automatically.
 - Optional: free [Hunter](https://hunter.io) and [Apollo](https://www.apollo.io) API keys
 
 ### 2. Configure
 ```bash
-cp .env.example .env      # then fill in GEMINI_API_KEY, DATABASE_URL, SENDER_NAME, ...
+cp .env.example .env      # then fill in GEMINI_API_KEY (more keys: GEMINI_API_KEYS=k2,k3), DATABASE_URL, SENDER_NAME, ...
 ```
 
 ### 3. Connect Gmail (one time)

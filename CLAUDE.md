@@ -12,7 +12,7 @@ personal Gmail **only after per-draft approval** in a React dashboard. Design: [
 ## Layout
 
 - `backend/app/`: FastAPI app. `api.py` (routes), `models.py` (schema), `prompts.py` (all LLM
-  prompts and Pydantic output schemas), `llm.py` (Gemini and Anthropic providers behind one interface), `gmail.py`, `pipeline.py`, `scheduler.py`, `cli.py`
+  prompts and Pydantic output schemas), `llm.py` (Gemini, Groq/Cerebras and Anthropic providers behind one interface), `gmail.py`, `pipeline.py`, `scheduler.py`, `cli.py`
 - `backend/app/services/`: `discovery`, `research`, `contacts`, `drafting`, `sending`, `replies`,
   `portfolio`, `suppression`, `quota`
 - `backend/alembic/`: migrations. `frontend/src/views/`: dashboard tabs. `docker-compose.yml`: db, api, web.
@@ -50,9 +50,10 @@ personal Gmail **only after per-draft approval** in a React dashboard. Design: [
 
 - All LLM calls go through `get_llm().parse(schema, system=, content=, pdf=)` and `.web_lookup()`. Never call a
   provider SDK elsewhere. `LLM_PROVIDER=gemini` (default; `GeminiLLM`: JSON-schema structured output with
-  `$ref`s inlined, client-side pacing via `GEMINI_MIN_INTERVAL_SECONDS` for free-tier RPM, and backoff on
-  429/5xx; models `gemini-3.8-flash` (research, drafting) and `gemini-3.5-flash-lite` (extraction, filter, classification)) or `anthropic` (`AnthropicLLM`, `claude-opus-5-5`). `effort` applies only
-  to Anthropic.
+  `$ref`s inlined, a key pool (`GEMINI_API_KEY` + comma-separated `GEMINI_API_KEYS`, least busy key first, a key resting after 429), client-side pacing per key via `GEMINI_MIN_INTERVAL_SECONDS` for free-tier RPM, and backoff on
+  429/5xx; models `gemini-3.8-flash` (research, drafting) and `gemini-3.5-flash-lite` (extraction, filter, classification)) `groq`/`cerebras` (`OpenAICompatLLM` over httpx: Groq then Cerebras, per-model
+  cooldown on 429/5xx, PDFs sent as extracted text, `web_lookup` returns `{}`; wrapped in `ChainLLM` with Gemini last), or `anthropic`
+  (`AnthropicLLM`, `claude-opus-5-5`). `effort` applies to Anthropic and to gpt-oss models (`reasoning_effort`).
 - Pipeline stages are idempotent and resumable: companies move through statuses
   `new → qualified/rejected → researched → contacts_found/no_contacts`, and articles are recorded in `source_articles`.
 - Stored datetimes are UTC. Use `sending.as_utc()` before comparing values read from SQLite.
@@ -61,9 +62,12 @@ personal Gmail **only after per-draft approval** in a React dashboard. Design: [
 ## Decisions (from the user)
 
 - Sources: Inc42 and Entrackr via RSS plus Claude extraction; YC via the free yc-oss JSON (recent batches plus
-  small, hiring, early-stage older companies); Wellfound manual only. Targets Indian and global startups.
+  small, hiring, early-stage older companies); Wellfound manual only. Targets startups based in India only
+  (`target_location_terms`; Bengaluru first via `preferred_location_terms`), changed 2026-12-09; YC keeps only India-located
+  companies. Emails ask for `OUTREACH_ASK` (e.g. a summer internship), which counts as grounded text.
 - Free tiers only (Hunter, Apollo, free methods). Personal Gmail. Everything local; no cloud deployment.
-- LLM: Gemini API (the user's choice, free tier), with Claude kept as an option. Database: the user's local PostgreSQL; Docker is optional.
+- LLM: Gemini API (the user's choice, free tier), with Claude kept as an option. Groq/Cerebras added 2026-12-09 because
+  free Gemini was slow (constant 503s, ~60 s replies). Database: the user's local PostgreSQL; Docker is optional.
 - The portfolio scanner stores every resume upload as a version (`resume_versions`); the active one drives drafts.
 - 6th table `suppressions` added. Supporting tables: `resume_versions`, `api_usage`, `source_articles`.
 - Stack: Python, FastAPI, SQLAlchemy, Alembic, uv, React and Vite, Postgres with Docker named volumes.
@@ -73,4 +77,10 @@ personal Gmail **only after per-draft approval** in a React dashboard. Design: [
   (`research.guess_website`) plus founders extracted from articles (`source_meta.article_people`).
   Gemini models often return 503 (high demand). On 429 or 5xx, `_generate` switches at once to the next model in
   `GEMINI_FALLBACK_MODELS` (each has its own free quota) and backs off only after all of them fail.
+- Archived companies can be deleted (one, or all via `POST /companies/delete-archived`) with their contacts and drafts;
+  companies with sent emails are always kept. Several Gemini keys from different accounts are pooled (2026-12-09).
+- No unverified email guesses (`REQUIRE_VERIFIED_EMAILS=true`, 2026-12-10): contacts keep only Hunter-verified
+  or near-certain (own-site, Hunter confidence >= 80, catch-all) emails; otherwise the company is `no_contacts`. No Apollo key.
+- Every email carries the resume file as an attachment (`ATTACH_RESUME=true`; `resume_versions.file_data`); sending
+  refuses if no file is stored. The recipient can be changed in Review before the first send (re-verified, needs re-approval).
 - Remote: https://github.com/shobhit-jajoo/agentic-ai

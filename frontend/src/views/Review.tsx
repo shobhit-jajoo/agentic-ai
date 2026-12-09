@@ -39,6 +39,8 @@ function DraftCard({ draft, onDone }: { draft: Draft; onDone: () => void }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [showResearch, setShowResearch] = useState(false)
+  const [to, setTo] = useState(draft.contact.email)
+  const [editingTo, setEditingTo] = useState(false)
   const dirty = subject !== draft.subject || body !== draft.body
   const c = draft.contact
   const editable = ['pending_review', 'approved', 'failed'].includes(draft.status)
@@ -48,6 +50,11 @@ function DraftCard({ draft, onDone }: { draft: Draft; onDone: () => void }) {
     try { await fn(); onDone() } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
   }
   const save = () => api.patch(`/drafts/${draft.id}`, { subject, body })
+  const changeTo = async () => {
+    if (dirty) await save()
+    await api.patch(`/contacts/${c.id}`, { email: to })
+    setEditingTo(false)
+  }
   const approve = async () => {
     if (dirty) await save()
     await api.post(`/drafts/${draft.id}/approve`, { force_unverified: force })
@@ -67,6 +74,28 @@ function DraftCard({ draft, onDone }: { draft: Draft; onDone: () => void }) {
           </div>
         </div>
         <span className={`pill s-${draft.status}`}>{draft.status.replace('_', ' ')}</span>
+      </div>
+
+      <div className="meta">
+        To:{' '}
+        {editingTo ? (
+          <>
+            <input className="inline-input" value={to} onChange={e => setTo(e.target.value)} autoFocus />{' '}
+            <button className="small primary" disabled={busy || !to.trim() || to.trim().toLowerCase() === c.email} onClick={() => act(changeTo)}>Save recipient</button>{' '}
+            <button className="small" onClick={() => { setTo(c.email); setEditingTo(false) }}>Cancel</button>
+            <div className="muted small">Checked with Hunter if you have credits left. The draft goes back to review.</div>
+          </>
+        ) : (
+          <>
+            <code>{c.email}</code>{' '}
+            {editable && draft.kind === 'initial' && <button className="small" onClick={() => setEditingTo(true)}>Change recipient</button>}
+          </>
+        )}
+        <div>
+          {draft.attachment
+            ? <span>📎 {draft.attachment} attached</span>
+            : <span className="banner warn">No resume file to attach: upload your resume again on the Portfolio tab (sending is blocked until then).</span>}
+        </div>
       </div>
 
       {draft.warnings.length > 0 && (

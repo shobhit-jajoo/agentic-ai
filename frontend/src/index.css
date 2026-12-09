@@ -66,3 +66,4 @@ tr.selected { background: #eef3ff !important; }
 .project { padding: 8px 0; border-bottom: 1px solid var(--line); }
 pre { white-space: pre-wrap; background: #f8f9fb; padding: 8px; border-radius: 6px; }
 @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+input.inline-input { display: inline-block; width: 280px; margin: 0; }

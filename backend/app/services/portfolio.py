@@ -57,6 +57,10 @@ def scan_resume(db: Session, filename: str, data: bytes, activate: bool = True) 
     digest = hashlib.sha256(data).hexdigest()
     existing = db.scalar(select(ResumeVersion).where(ResumeVersion.sha256 == digest))
     if existing:
+        if existing.file_data is None:  # uploaded before files were stored
+            existing.file_data = data
+            existing.filename = filename
+            db.commit()
         if activate:
             set_active(db, existing.id)
         return existing
@@ -75,7 +79,8 @@ def scan_resume(db: Session, filename: str, data: bytes, activate: bool = True) 
     profile = get_llm().parse(Profile, system=PORTFOLIO_SYSTEM, content=content,
                               pdf=data if is_pdf else None, effort="medium")
     rv = ResumeVersion(
-        filename=filename, sha256=digest, raw_text=text, profile=profile.model_dump(), is_active=False
+        filename=filename, sha256=digest, raw_text=text, file_data=data, profile=profile.model_dump(),
+        is_active=False
     )
     db.add(rv)
     db.flush()

@@ -99,7 +99,7 @@ def test_unapproved_never_sent(db, gmail, contact):
     assert gmail.sent == []
 
 
-def test_approved_is_sent_and_tracked(db, gmail, contact):
+def test_approved_is_sent_and_tracked(db, gmail, contact, resume):
     sending._next_send_at = None
     d = _approved(db, contact)
     res = sending.send_tick(db)
@@ -120,7 +120,7 @@ def test_approved_is_sent_and_tracked(db, gmail, contact):
     assert sending.send_tick(db)["sent"] is False
 
 
-def test_suppressed_and_unverified_blocked(db, gmail, contact):
+def test_suppressed_and_unverified_blocked(db, gmail, contact, resume):
     d = _approved(db, contact)
     suppress(db, email=contact.email, reason="unsubscribe")
     db.commit()
@@ -145,7 +145,7 @@ def test_daily_cap(db, gmail, contact, monkeypatch):
     assert sending.check_sendable(db, d) == "daily send limit reached"
 
 
-def test_followup_rules(db, gmail, contact):
+def test_followup_rules(db, gmail, contact, resume):
     sending._next_send_at = None
     d = _approved(db, contact)
     sending.send_draft(db, d)
@@ -177,7 +177,7 @@ def test_followup_due_and_reply_blocks(db, llm, gmail, resume, contact):
 
 # ----------------------------------------------------------------- replies
 
-def test_reply_no_means_never_again(db, llm, gmail, contact):
+def test_reply_no_means_never_again(db, llm, gmail, contact, resume):
     d = _approved(db, contact)
     sending.send_draft(db, d)
     sent = db.query(EmailSent).one()
@@ -190,7 +190,7 @@ def test_reply_no_means_never_again(db, llm, gmail, contact):
     assert poll_replies(db)["new_replies"] == 0  # idempotent
 
 
-def test_rejection_suppresses_company(db, llm, gmail, contact):
+def test_rejection_suppresses_company(db, llm, gmail, contact, resume):
     llm.responses["ReplyClassification"] = {"category": "rejection", "reason": "not hiring"}
     colleague = Contact(company_id=contact.company_id, email="ceo@acmepay.com", email_source="hunter",
                         deliverability="valid", role="founder")
@@ -208,7 +208,7 @@ def test_rejection_suppresses_company(db, llm, gmail, contact):
     assert pending.status == DraftStatus.SKIPPED
 
 
-def test_out_of_office_ignored(db, llm, gmail, contact):
+def test_out_of_office_ignored(db, llm, gmail, contact, resume):
     llm.responses["ReplyClassification"] = {"category": "out_of_office", "reason": "auto"}
     sending.send_draft(db, _approved(db, contact))
     sent = db.query(EmailSent).one()
@@ -216,3 +216,151 @@ def test_out_of_office_ignored(db, llm, gmail, contact):
     poll_replies(db)
     db.refresh(contact)
     assert contact.status == ContactStatus.SENT
+
+
+# ---------------------------------------------------------------- location targeting
+
+def test_location_allowed_india_terms():
+    from app.services.discovery import location_allowed, location_preferred
+
+    assert location_allowed("Bengaluru, KA, India") is True
+    assert location_allowed("Gurugram") is True
+    assert location_allowed("San Francisco, CA, USA") is False
+    assert location_allowed("Indianapolis, IN, USA") is False  # word match, not substring
+    assert location_allowed(None) is None
+    assert location_preferred("Bangalore") and not location_preferred("Mumbai")
+
+
+def test_save_candidates_skips_companies_outside_india(db):
+    from app.services.discovery import Candidate, save_candidates
+
+    saved = save_candidates(db, [
+        Candidate(name="UsCo", source="yc", website="https://usco.com", location="New York, NY, USA"),
+        Candidate(name="BlrCo", source="yc", website="https://blrco.in", location="Bengaluru, India"),
+        Candidate(name="NoLoc", source="yc", website="https://noloc.in"),
+    ])
+    assert {c.name for c in saved} == {"BlrCo", "NoLoc"}
+
+
+def test_yc_keeps_only_indian_companies_bangalore_first(db, monkeypatch):
+    from app.services import discovery
+
+    def co(name, loc, regions):
+        return {"name": name, "status": "Active", "website": f"https://{name}.com", "tags": [], "industry": "B2B",
+                "all_locations": loc, "regions": regions, "batch": "X", "stage": "Early", "team_size": 5}
+
+    batch = [co("sfco", "San Francisco, CA, USA", ["United States of America"]),
+             co("mumco", "Mumbai, MH, India", ["India"]),
+             co("blrco", "Bengaluru, KA, India", ["India"]),
+             co("remote", "", ["Remote", "India"])]
+
+    class Resp:
+        def __init__(self, data): self.data = data
+        def json(self): return self.data
+
+    class Client:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def get(self, url):
+            if url == discovery.YC_META:
+                return Resp({"batches": {"x": {"count": 9, "api": "batch"}}})
+            return Resp(batch if url == "batch" else [])
+
+    monkeypatch.setattr(discovery, "http_client", lambda **kw: Client())
+    names = [c.name for c in discovery.from_yc(db)]
+    assert names == ["blrco", "mumco", "remote"]
+
+
+def test_research_rejects_known_foreign_location(db):
+    from app.models import Company, CompanyStatus
+    from app.services.research import filter_and_research
+
+    co = Company(name="Acme US", normalized_name="acme us", location="Austin, TX, USA", source="yc")
+    db.add(co)
+    db.commit()
+    filter_and_research(db, co)
+    assert co.status == CompanyStatus.REJECTED and "outside India" in co.filter_reason
+
+
+def test_outreach_ask_reaches_sender_block(monkeypatch):
+    from app.config import get_settings
+    from app.services import drafting
+
+    s = get_settings().model_copy(update={"outreach_ask": "a backend internship for summer 2027"})
+    monkeypatch.setattr(drafting, "get_settings", lambda: s)
+    assert drafting._sender_block({"full_name": "A"})["what_the_sender_is_asking_for"].endswith("2027")
+
+
+def _founder_company(db):
+    from app.models import Company
+
+    co = Company(name="Zeta Labs", normalized_name="zetalabs", domain="zeta.dev", source="yc", status="researched",
+                 research={"people": [{"full_name": "Meera Iyer", "title": "Co-founder & CEO", "role": "ceo"}]})
+    db.add(co)
+    db.commit()
+    return co
+
+
+def test_no_unverified_guesses_when_verification_unavailable(db, monkeypatch):
+    from app.services import contacts
+
+    monkeypatch.setattr(contacts, "has_mx", lambda d: True)
+    monkeypatch.setattr(contacts, "hunter_domain_search", lambda db, d: ([], None))
+    monkeypatch.setattr(contacts, "apollo_match", lambda *a: None)
+    monkeypatch.setattr(contacts, "hunter_verify", lambda db, e: None)  # no key / credits used up
+    co = _founder_company(db)
+    assert contacts.find_contacts(db, co) == []
+    assert co.status == "no_contacts"
+
+
+def test_pattern_email_kept_only_if_hunter_confirms(db, monkeypatch):
+    from app.services import contacts
+
+    monkeypatch.setattr(contacts, "has_mx", lambda d: True)
+    monkeypatch.setattr(contacts, "hunter_domain_search", lambda db, d: ([], "{first}"))
+    monkeypatch.setattr(contacts, "hunter_verify", lambda db, e: "unverified")
+    co = _founder_company(db)
+    assert contacts.find_contacts(db, co) == []
+
+    monkeypatch.setattr(contacts, "hunter_verify", lambda db, e: "valid")
+    co.status = "researched"
+    db.commit()
+    saved = contacts.find_contacts(db, co)
+    assert [c.email for c in saved] == ["meera@zeta.dev"] and saved[0].deliverability == "valid"
+
+
+def test_resume_attached_and_required(db, gmail, contact, resume):
+    sending._next_send_at = None
+    d = _approved(db, contact)
+    resume.file_data = None
+    db.commit()
+    assert "resume" in sending.check_sendable(db, d)
+    resume.file_data = b"%PDF-1.4 cv"
+    db.commit()
+    sending.send_draft(db, d)
+    assert gmail.sent[-1]["attachment"] == ("cv.txt", b"%PDF-1.4 cv")
+
+
+def test_gmail_message_carries_attachment(monkeypatch):
+    import base64
+    import email
+
+    from app.gmail import GmailClient
+
+    captured = {}
+
+    class Svc:
+        def users(self): return self
+        def messages(self): return self
+        def send(self, userId, body):
+            captured.update(body)
+            return self
+        def execute(self): return {"id": "1", "threadId": "t"}
+
+    g = GmailClient.__new__(GmailClient)
+    g._service, g._me = Svc(), "me@gmail.com"
+    monkeypatch.setattr(GmailClient, "service", property(lambda self: self._service))
+    g.send(to="x@y.com", subject="s", body="hello", attachment=("Asha_CV.pdf", b"%PDF-1.4"))
+    msg = email.message_from_bytes(base64.urlsafe_b64decode(captured["raw"]))
+    parts = [p for p in msg.walk() if p.get_filename()]
+    assert parts[0].get_filename() == "Asha_CV.pdf" and parts[0].get_content_type() == "application/pdf"

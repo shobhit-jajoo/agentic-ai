@@ -66,10 +66,20 @@ the draft was claimed atomically (`UPDATE … WHERE status='approved'`), the con
 domain) and has the right status, the daily cap is not reached, the time is inside the send window, no one else at the
 same company was emailed in the last 3 days, and a follow-up only goes out when the initial email got no reply.
 
+## Location targeting
+
+Only companies based in `TARGET_REGION` (India by default) are kept: discovery drops Inc42/Entrackr rows whose stated
+location is elsewhere and keeps only YC companies whose locations or regions are Indian; research rejects any stored
+company with a foreign location, and the filter prompt rejects companies whose site shows they are based abroad.
+Bengaluru companies are researched first.
+
 ## LLM usage
 
-`app/llm.py` has two providers behind one interface: `GeminiLLM` (default, `gemini-3.8-flash` and `gemini-3.5-flash-lite`, JSON-schema
-structured output, paced for free-tier rate limits) and `AnthropicLLM` (`claude-opus-5-5`). Select one with `LLM_PROVIDER`.
+`app/llm.py` has three providers behind one interface: `GeminiLLM` (default, `gemini-3.8-flash` and `gemini-3.5-flash-lite`, JSON-schema
+structured output, paced for free-tier rate limits), `OpenAICompatLLM` (Groq, then Cerebras: free keys, fast; `openai/gpt-oss-120b`
+and `openai/gpt-oss-20b` on Groq; a model that returns 429/5xx is skipped until its Retry-After ends; PDFs are sent as their
+extracted text; no web search) and `AnthropicLLM` (`claude-opus-5-5`). Select one with `LLM_PROVIDER`. With `groq` or
+`cerebras`, `ChainLLM` falls back to Gemini when every free model is busy (if a Gemini key is set). Gemini can pool several keys (`GEMINI_API_KEY` plus comma-separated `GEMINI_API_KEYS`, one per Google account): each call uses the least busy key, pacing is per key, a 429 rests that key for that model for `GEMINI_KEY_REST_SECONDS` and tries the next key, and a 5xx moves to the next model.
 Every call returns a validated Pydantic object. Anti-fabrication: research returns `facts` with source quotes. Drafts may
 use only those facts and your profile. A post-check flags any number or link in a draft that doesn't appear in
 the facts or your profile.

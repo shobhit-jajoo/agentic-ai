@@ -4,7 +4,7 @@ import logging
 import threading
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import case, false, or_, select
 
 from app.config import get_settings
 from app.db import session_scope
@@ -17,6 +17,13 @@ log = logging.getLogger(__name__)
 ALL_STAGES = ("discover", "research", "contacts", "drafts")
 _lock = threading.Lock()
 state: dict = {"running": False, "stage": None, "started_at": None, "finished_at": None, "report": None, "error": None}
+
+
+def _preferred_first(s):
+    """Companies in a preferred city (e.g. Bengaluru) get researched first."""
+    terms = s.preferred_location_terms
+    hit = or_(*[Company.location.ilike(f"%{t}%") for t in terms]) if terms else false()
+    return case((hit, 0), else_=1)
 
 
 def run_pipeline(stages: tuple[str, ...] = ALL_STAGES, sources: tuple[str, ...] = ("inc42", "entrackr", "yc")) -> dict:
@@ -37,7 +44,7 @@ def run_pipeline(stages: tuple[str, ...] = ALL_STAGES, sources: tuple[str, ...] 
             with session_scope() as db:
                 ids = db.scalars(
                     select(Company.id).where(Company.status.in_([CompanyStatus.NEW, CompanyStatus.QUALIFIED]))
-                    .order_by(Company.funding_date.desc().nullslast(), Company.created_at.desc())
+                    .order_by(_preferred_first(s), Company.funding_date.desc().nullslast(), Company.created_at.desc())
                     .limit(s.max_companies_to_process_per_run)
                 ).all()
             for cid in ids:

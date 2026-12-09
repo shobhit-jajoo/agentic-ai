@@ -22,8 +22,8 @@ class Settings(BaseSettings):
     # LLM provider: "gemini" (default) or "anthropic"
     llm_provider: str = "gemini"
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-flash-latest"  # research + drafting
-    gemini_model_fast: str = "gemini-flash-latest"  # extraction / filter / reply classification
+    gemini_model: str = "gemini-3.8-flash"  # research + drafting
+    gemini_model_fast: str = "gemini-3.5-flash-lite"  # extraction / filter / reply classification
     gemini_min_interval_seconds: float = 7.0  # pacing for free-tier requests-per-minute limits
 
     # Claude (only if LLM_PROVIDER=anthropic). The SDK reads ANTHROPIC_API_KEY itself.

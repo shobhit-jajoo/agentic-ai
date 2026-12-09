@@ -69,6 +69,7 @@ class GeminiLLM:
         self.settings = get_settings()
         self._lock = threading.Lock()
         self._last_call = 0.0
+        self._search_unavailable = False
 
     @property
     def client(self):
@@ -77,7 +78,13 @@ class GeminiLLM:
 
             if not self.settings.gemini_api_key:
                 raise LLMError("GEMINI_API_KEY is not set in .env")
-            self._client = genai.Client(api_key=self.settings.gemini_api_key)
+            from google.genai import types
+
+            # Our _generate() owns retries/backoff; the SDK's own retries would multiply the wait.
+            self._client = genai.Client(
+                api_key=self.settings.gemini_api_key,
+                http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
+            )
         return self._client
 
     def _pace(self):
@@ -88,23 +95,23 @@ class GeminiLLM:
                 time.sleep(wait)
             self._last_call = time.monotonic()
 
-    def _generate(self, model: str, contents, config):
+    def _generate(self, model: str, contents, config, attempts: int = 5):
         from google.genai import errors
 
         delay = 15.0
-        for attempt in range(5):
+        for attempt in range(attempts):
             self._pace()
             try:
                 return self.client.models.generate_content(model=model, contents=contents, config=config)
             except errors.APIError as e:
                 retryable = e.code in (429, 500, 503, 504)
-                if not retryable or attempt == 4:
+                if not retryable or attempt == attempts - 1:
                     raise LLMError(f"Gemini API error {e.code}: {str(e)[:300]}") from e
                 log.info("Gemini %s, retrying in %.0fs", e.code, delay)
                 time.sleep(delay)
                 delay = min(delay * 2, 120)
             except Exception as e:  # network errors
-                if attempt == 4:
+                if attempt == attempts - 1:
                     raise LLMError(f"Gemini request failed: {e}") from e
                 time.sleep(delay)
         raise LLMError("Gemini request failed")
@@ -142,8 +149,17 @@ class GeminiLLM:
         JSON in the text and parse it."""
         from google.genai import types
 
+        if self._search_unavailable:
+            return {}
         config = types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())])
-        resp = self._generate(self.settings.gemini_model_fast, question, config)
+        try:
+            resp = self._generate(self.settings.gemini_model, question, config, attempts=1)
+        except LLMError as e:
+            if "429" in str(e):  # search grounding isn't included in many free plans
+                log.info("Gemini Google Search grounding unavailable on this plan; using free methods only")
+                self._search_unavailable = True
+                return {}
+            raise
         return _first_json_object(resp.text or "")
 
 

@@ -122,6 +122,8 @@ def _extract(text: str, fallback_url: str | None) -> list[Candidate]:
                 investors=fc.investors,
                 location=fc.location,
                 source_url=fc.article_url or fallback_url,
+                meta={"article_people": [{"full_name": f.full_name, "title": f.title} for f in fc.founders]}
+                if fc.founders else {},
             )
         )
     return out

@@ -36,7 +36,7 @@ def test_inline_refs_removes_all_refs():
 
 
 def test_gemini_parse_structured(monkeypatch):
-    llm, models = _llm([json.dumps({"fit": True, "has_tech_product": True,
+    llm, models = _llm([json.dumps({"website_matches_company": True, "fit": True, "has_tech_product": True,
                                     "likely_needs_backend": True, "reason": "SaaS"})], monkeypatch)
     v = llm.parse(FilterVerdict, system="sys", content="text", fast=True)
     assert v.fit is True
@@ -47,7 +47,7 @@ def test_gemini_parse_structured(monkeypatch):
 
 def test_gemini_pdf_and_retry_on_429(monkeypatch):
     err = errors.ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}})
-    ok = json.dumps({"fit": False, "has_tech_product": False, "likely_needs_backend": False, "reason": "x"})
+    ok = json.dumps({"website_matches_company": True, "fit": False, "has_tech_product": False, "likely_needs_backend": False, "reason": "x"})
     llm, models = _llm([err, ok], monkeypatch)
     v = llm.parse(FilterVerdict, system="s", content="c", pdf=b"%PDF-1.4")
     assert v.fit is False and len(models.calls) == 2

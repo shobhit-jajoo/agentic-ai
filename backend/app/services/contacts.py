@@ -202,7 +202,7 @@ def find_contacts(db: Session, co: Company) -> list[Contact]:
     people: dict[str, Cand] = {}
     for p in research.get("people", []) + [
         {"full_name": w.get("full_name"), "title": w.get("title"), "linkedin_url": w.get("linkedin_url")}
-        for w in (co.source_meta or {}).get("web_people", [])
+        for w in (co.source_meta or {}).get("web_people", []) + (co.source_meta or {}).get("article_people", [])
     ]:
         if not p.get("full_name"):
             continue

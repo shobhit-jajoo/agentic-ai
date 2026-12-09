@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 
 import httpx
 from sqlalchemy import select
@@ -30,17 +31,45 @@ def _company_header(co: Company) -> str:
     )
 
 
+_TLDS = (".com", ".in", ".ai", ".io", ".co", ".co.in", ".app", ".tech", ".so", ".dev")
+
+
+def guess_website(name: str) -> str | None:
+    """Free: try name-based domains and accept one whose page actually mentions the company."""
+    base = re.sub(r"[^a-z0-9]", "", name.lower())
+    words = re.findall(r"[a-z0-9]+", name.lower())
+    stems = list(dict.fromkeys([base, "-".join(words), f"get{base}", f"try{base}", f"{base}hq"]))
+    needle = words[0] if words else base
+    with http_client(timeout=8) as client:
+        for stem in stems:
+            for tld in _TLDS:
+                url = f"https://{stem}{tld}"
+                try:
+                    r = client.get(url)
+                except httpx.HTTPError:
+                    continue
+                if r.status_code != 200 or "html" not in r.headers.get("content-type", ""):
+                    continue
+                head = html_to_text(r.text, 3000).lower()
+                parked = any(w in head for w in ("domain is for sale", "buy this domain", "parked", "domain for sale"))
+                if needle in head and not parked and normalize_domain(str(r.url)) and                         needle in (normalize_domain(str(r.url)) or ""):
+                    return str(r.url)
+    return None
+
+
 def ensure_website(db: Session, co: Company) -> bool:
     if co.website:
         return True
-    try:
-        found = get_llm().web_lookup(
-            WEB_LOOKUP_PROMPT.format(name=co.name, context=(co.description or "")[:500] + f" ({co.location or ''})")
-        )
-    except LLMError as e:
-        log.warning("web lookup failed for %s: %s", co.name, e)
-        return False
-    website = found.get("website")
+    found: dict = {}
+    website = guess_website(co.name)
+    if not website:
+        try:  # web-search grounding: not on every free plan; returns {} when unavailable
+            found = get_llm().web_lookup(
+                WEB_LOOKUP_PROMPT.format(name=co.name, context=(co.description or "")[:500] + f" ({co.location or ''})")
+            )
+        except LLMError as e:
+            log.warning("web lookup failed for %s: %s", co.name, e)
+        website = found.get("website")
     domain = normalize_domain(website)
     if not domain:
         return False
@@ -51,6 +80,7 @@ def ensure_website(db: Session, co: Company) -> bool:
     co.website, co.domain = normalize_url(website), domain
     meta = dict(co.source_meta or {})
     meta["web_people"] = found.get("people") or []
+    meta["website_guessed"] = True
     co.source_meta = meta
     return True
 
@@ -67,9 +97,11 @@ def gather_text(co: Company) -> tuple[str, list[str]]:
                     parts.append(f"=== YC directory page ===\n{html_to_text(r.text, 8000)}")
         except httpx.HTTPError:
             pass
-    web_people = (co.source_meta or {}).get("web_people")
-    if web_people:
-        parts.append("=== People found via web search ===\n" + json.dumps(web_people))
+    meta = co.source_meta or {}
+    if meta.get("web_people"):
+        parts.append("=== People found via web search ===\n" + json.dumps(meta["web_people"]))
+    if meta.get("article_people"):
+        parts.append("=== People named in the funding news article ===\n" + json.dumps(meta["article_people"]))
     return "\n\n".join(parts)[:45000], site["emails"]
 
 
@@ -92,6 +124,12 @@ def filter_and_research(db: Session, co: Company) -> None:
             FilterVerdict, system=FILTER_SYSTEM, content=_company_header(co) + "\n" + text[:20000],
             fast=True, effort="low", max_tokens=2000,
         )
+        if not verdict.website_matches_company and (co.source_meta or {}).get("website_guessed"):
+            co.website = co.domain = None
+            co.status = CompanyStatus.ERROR
+            co.error = f"guessed website belonged to a different company ({verdict.reason[:200]}); set the website manually"
+            db.commit()
+            return
         co.filter_fit, co.filter_reason = verdict.fit, verdict.reason
         if not verdict.fit:
             co.status = CompanyStatus.REJECTED

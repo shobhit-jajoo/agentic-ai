@@ -64,6 +64,12 @@ class FundedCompany(BaseModel):
     location: str | None
     website: str | None = Field(description="Only if the article explicitly gives it")
     article_url: str | None
+    founders: list["ArticlePerson"] = Field(description="Founders / CTO named in the article, if any")
+
+
+class ArticlePerson(BaseModel):
+    full_name: str
+    title: str | None = Field(description="e.g. 'co-founder and CEO', as stated in the article")
 
 
 class FundingExtraction(BaseModel):
@@ -80,6 +86,9 @@ Never guess a website; leave it null unless the text contains it. Lowercase the 
 
 
 class FilterVerdict(BaseModel):
+    website_matches_company: bool = Field(
+        description="False if the website is clearly a different company/product than the one described by the source"
+    )
     fit: bool
     has_tech_product: bool
     likely_needs_backend: bool
@@ -90,7 +99,9 @@ FILTER_SYSTEM = """You screen startups for a backend software engineer's job out
 fit = true only if the company builds its own software product (SaaS, platform, API, marketplace,
 fintech, devtools, AI product, consumer app with real engineering) and would plausibly hire backend engineers.
 fit = false for: D2C/consumer goods brands, restaurants, services/agencies, hardware-only, pure
-offline businesses, or sites with too little information to judge. Base the verdict only on the provided text."""
+offline businesses, or sites with too little information to judge. Base the verdict only on the provided text.
+First check the website really belongs to the company described by the source (same product, sector,
+country/market); if not, set website_matches_company=false and fit=false."""
 
 # ---------------------------------------------------------------- research
 

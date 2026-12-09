@@ -51,7 +51,7 @@ personal Gmail **only after per-draft approval** in a React dashboard. Design: [
 - All LLM calls go through `get_llm().parse(schema, system=, content=, pdf=)` and `.web_lookup()`. Never call a
   provider SDK elsewhere. `LLM_PROVIDER=gemini` (default; `GeminiLLM`: JSON-schema structured output with
   `$ref`s inlined, client-side pacing via `GEMINI_MIN_INTERVAL_SECONDS` for free-tier RPM, and backoff on
-  429/5xx; model `gemini-flash-latest`) or `anthropic` (`AnthropicLLM`, `claude-opus-5-5`). `effort` applies only
+  429/5xx; models `gemini-3.8-flash` (research, drafting) and `gemini-3.5-flash-lite` (extraction, filter, classification)) or `anthropic` (`AnthropicLLM`, `claude-opus-5-5`). `effort` applies only
   to Anthropic.
 - Pipeline stages are idempotent and resumable: companies move through statuses
   `new → qualified/rejected → researched → contacts_found/no_contacts`, and articles are recorded in `source_articles`.
@@ -67,4 +67,9 @@ personal Gmail **only after per-draft approval** in a React dashboard. Design: [
 - The portfolio scanner stores every resume upload as a version (`resume_versions`); the active one drives drafts.
 - 6th table `suppressions` added. Supporting tables: `resume_versions`, `api_usage`, `source_articles`.
 - Stack: Python, FastAPI, SQLAlchemy, Alembic, uv, React and Vite, Postgres with Docker named volumes.
+- Gemini free key (tested 2026-12-09): `gemini-3.8-flash`, `3.7-flash`, `3.5-flash` and `3.5-flash-lite` work; 2.5 models
+  are closed to new users; `gemini-flash-latest` does not exist. Google Search grounding returns 429 (not on the free
+  plan), so `web_lookup` turns itself off for the session and the pipeline uses free website guessing
+  (`research.guess_website`) plus founders extracted from articles (`source_meta.article_people`).
+  `gemini-3.8-flash` sometimes returns 503 (high demand), which `_generate` retries.
 - Remote: https://github.com/shobhit-jajoo/agentic-ai

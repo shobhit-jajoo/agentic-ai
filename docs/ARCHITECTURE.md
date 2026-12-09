@@ -34,7 +34,9 @@ Companies are deduplicated by normalized domain, falling back to normalized name
 A waterfall, cheapest first. Every paid-quota call is counted in `api_usage` and stops at the monthly limit.
 
 1. **Free:** names of founders and leaders from the research step (the company team/about page,
-   the YC company page, and Claude web search when needed), plus emails published on the company website.
+   the YC company page, founders named in the funding article), plus emails published on the company website.
+   Missing websites are found for free by guessing name-based domains; the filter step then confirms the
+   site matches the company in the article. LLM web-search grounding is used only if the plan allows it.
 2. **Hunter domain search** (free plan: about 25 a month). Returns emails, titles, and the company's email **pattern**.
 3. **Pattern construction:** applies Hunter's pattern, or common patterns, to the founder names. Free.
 4. **Apollo people match** (optional, free credits). If the free plan refuses the endpoint, the system turns it off and carries on.
@@ -66,7 +68,7 @@ same company was emailed in the last 3 days, and a follow-up only goes out when 
 
 ## LLM usage
 
-`app/llm.py` has two providers behind one interface: `GeminiLLM` (default, `gemini-flash-latest`, JSON-schema
+`app/llm.py` has two providers behind one interface: `GeminiLLM` (default, `gemini-3.8-flash` and `gemini-3.5-flash-lite`, JSON-schema
 structured output, paced for free-tier rate limits) and `AnthropicLLM` (`claude-opus-5-5`). Select one with `LLM_PROVIDER`.
 Every call returns a validated Pydantic object. Anti-fabrication: research returns `facts` with source quotes. Drafts may
 use only those facts and your profile. A post-check flags any number or link in a draft that doesn't appear in

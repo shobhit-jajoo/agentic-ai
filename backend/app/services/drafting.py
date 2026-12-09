@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.llm import get_llm
-from app.models import Company, Contact, ContactStatus, Deliverability, Draft, DraftStatus, EmailSent
+from app.models import Company, Contact, ContactStatus, Draft, DraftStatus, EmailSent
 from app.prompts import DRAFT_SYSTEM, FOLLOWUP_SYSTEM, EmailDraft
 from app.services.portfolio import get_active, profile_corpus
 from app.services.suppression import is_suppressed
@@ -98,8 +98,6 @@ Write the email to {first_name}."""
         str(x) for x in (co.funding_amount, co.description, get_settings().outreach_ask) if x
     )
     warnings = fabrication_warnings(out.body + " " + out.subject, grounding=grounding, research=research)
-    if contact.deliverability == Deliverability.UNVERIFIED:
-        warnings.append("Email address is an unverified pattern guess - approving requires 'send anyway'")
     d = Draft(
         contact_id=contact.id, kind="initial", subject=out.subject.strip(), body=out.body.strip(),
         linkedin_note=out.linkedin_note.strip(), project_used=out.project_used, facts_used=out.facts_used,

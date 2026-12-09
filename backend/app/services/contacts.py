@@ -99,7 +99,9 @@ def hunter_domain_search(db: Session, domain: str) -> tuple[list[Cand], str | No
     with httpx.Client(timeout=30) as c:
         r = c.get(
             "https://api.hunter.io/v2/domain-search",
-            params={"domain": domain, "api_key": s.hunter_api_key, "limit": 10},
+            # 1 credit per search however many emails come back (max 10 on the free plan);
+            # personal only, so generic inboxes (info@, hr@) don't take up the 10 slots
+            params={"domain": domain, "api_key": s.hunter_api_key, "limit": 10, "type": "personal"},
         )
     quota.consume(db, "hunter", "search")
     if r.status_code in (401, 403):
@@ -228,7 +230,10 @@ def find_contacts(db: Session, co: Company) -> list[Contact]:
     leaders_without_email = [p for p in people.values() if not p.email and p.role != "other"]
     hunter_cands: list[Cand] = []
     if leaders_without_email or not people:
+        searches_left = quota.remaining(db, "hunter", "search")
         hunter_cands, pattern = hunter_domain_search(db, domain)
+        if searches_left > quota.remaining(db, "hunter", "search"):
+            mark_hunter_searched(co, len(hunter_cands), pattern)
         for hc in hunter_cands:
             key = _ascii(hc.full_name or "")
             if key and key in people and not people[key].email:
@@ -321,3 +326,90 @@ def _guess_and_verify(db: Session, p: Cand, domain: str) -> None:
         p.detail["verified"] = "unavailable"  # don't retry verification in the caller
     else:
         p.email = None
+
+
+# ------------------------------------------------------------------ Hunter lookup chosen in the dashboard
+
+
+def mark_hunter_searched(co: Company, found: int, pattern: str | None) -> None:
+    from datetime import datetime, timezone
+
+    meta = dict(co.source_meta or {})
+    meta["hunter"] = {"searched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                      "found": found, "pattern": pattern}
+    co.source_meta = meta  # reassign so SQLAlchemy sees the JSON change
+
+
+def _reset_open_drafts(db: Session, c: Contact) -> None:
+    from app.models import Draft, DraftStatus
+
+    for d in db.scalars(select(Draft).where(
+            Draft.contact_id == c.id,
+            Draft.status.in_([DraftStatus.PENDING, DraftStatus.APPROVED, DraftStatus.FAILED]))):
+        d.status, d.approved_at, d.force_unverified, d.error = DraftStatus.PENDING, None, False, None
+
+
+def hunter_lookup_company(db: Session, co: Company) -> dict:
+    """One Hunter domain search (1 credit) for a company, merged into its contacts:
+    confirm or correct existing emails, and add founders/CTOs Hunter knows about."""
+    from app.models import EmailSent
+
+    if not co.domain:
+        return {"company_id": co.id, "name": co.name, "result": "no website/domain"}
+    if quota.remaining(db, "hunter", "search") <= 0:
+        return {"company_id": co.id, "name": co.name, "result": "no Hunter search credits left"}
+    cands, pattern = hunter_domain_search(db, co.domain)
+    mark_hunter_searched(co, len(cands), pattern)
+    by_email = {h.email: h for h in cands}
+    by_name = {_ascii(h.full_name): h for h in cands if h.full_name}
+    updated = changed = added = 0
+
+    for c in list(co.contacts):
+        emailed = db.scalar(select(EmailSent.id).where(EmailSent.contact_id == c.id)) is not None
+        h = by_email.get(c.email)
+        if h is None and c.full_name and not emailed:
+            h = by_name.get(_ascii(c.full_name))
+            if h is not None and h.email != c.email and not db.scalar(
+                    select(Contact.id).where(Contact.email == h.email, Contact.id != c.id)):
+                c.email, c.email_source = h.email, "hunter"
+                _reset_open_drafts(db, c)
+                changed += 1
+            elif h is not None and h.email != c.email:
+                h = None
+        if h is not None:
+            c.deliverability, c.confidence = h.deliverability, h.confidence
+            c.title = c.title or h.title
+            c.linkedin_url = c.linkedin_url or h.linkedin
+            c.verification_detail = {**(c.verification_detail or {}), "verified": "hunter", **h.detail}
+            updated += 1
+        elif pattern and c.email_source == "pattern" and not emailed and c.first_name:
+            fixed = apply_pattern(pattern, c.first_name, c.last_name, co.domain)
+            if fixed and fixed != c.email and not db.scalar(select(Contact.id).where(Contact.email == fixed)):
+                c.email = fixed  # the company's real format; still unverified
+                c.verification_detail = {**(c.verification_detail or {}), "pattern": pattern}
+                _reset_open_drafts(db, c)
+                changed += 1
+
+    # Add leaders Hunter found that we don't have yet (drafted on the next drafts run)
+    s = get_settings()
+    have = {c.email for c in co.contacts}
+    room = max(0, s.max_contacts_per_company - len(co.contacts))
+    for h in sorted(cands, key=lambda h: ROLE_PRIORITY.get(h.role, 9)):
+        if room <= 0:
+            break
+        if (h.role == "other" or h.email in have or h.deliverability not in (Deliverability.VALID, Deliverability.LIKELY)
+                or h.email.split("@")[0] in GENERIC_LOCALPARTS or is_suppressed(db, h.email)
+                or db.scalar(select(Contact.id).where(Contact.email == h.email))):
+            continue
+        db.add(Contact(
+            company_id=co.id, full_name=h.full_name, first_name=h.first, last_name=h.last, title=h.title,
+            role=h.role, email=h.email, email_source="hunter", deliverability=h.deliverability,
+            verification_detail=h.detail or None, confidence=h.confidence, linkedin_url=h.linkedin,
+        ))
+        room -= 1
+        added += 1
+    if added and co.status == CompanyStatus.NO_CONTACTS:
+        co.status, co.error = CompanyStatus.CONTACTS_FOUND, None
+    db.commit()
+    return {"company_id": co.id, "name": co.name, "result": "ok", "found": len(cands),
+            "pattern": pattern, "updated": updated, "changed": changed, "added": added}

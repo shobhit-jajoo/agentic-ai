@@ -18,6 +18,7 @@ export type Company = {
   funding_date: string | null; location: string | null; status: string; filter_reason: string | null
   error: string | null; description: string | null; summary: string | null; created_at: string
   research?: Research | null; contacts?: Contact[]
+  hunter: { searched_at: string; found: number; pattern: string | null } | null
 }
 
 export type Draft = {

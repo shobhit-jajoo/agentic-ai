@@ -51,6 +51,7 @@ def company_out(c: Company, full: bool = False) -> dict:
         "status": c.status, "filter_reason": c.filter_reason, "error": c.error,
         "description": c.description, "created_at": _dt(c.created_at),
         "summary": (c.research or {}).get("summary"),
+        "hunter": (c.source_meta or {}).get("hunter"),
     }
     if full:
         d["research"] = c.research
@@ -69,11 +70,18 @@ def contact_out(c: Contact) -> dict:
     }
 
 
+UNVERIFIED_WARNING = "Email address is unverified - approving requires 'send anyway' (or click Verify)"
+
+
 def draft_out(d: Draft) -> dict:
     c = d.contact
+    # The address warning reflects the contact now (it may have been verified since the draft was written)
+    warnings = [w for w in (d.warnings or []) if not w.startswith("Email address is an unverified")]
+    if c.deliverability == Deliverability.UNVERIFIED:
+        warnings.append(UNVERIFIED_WARNING)
     return {
         "id": d.id, "kind": d.kind, "subject": d.subject, "body": d.body, "linkedin_note": d.linkedin_note,
-        "project_used": d.project_used, "facts_used": d.facts_used, "warnings": d.warnings or [],
+        "project_used": d.project_used, "facts_used": d.facts_used, "warnings": warnings,
         "status": d.status, "edited": d.edited, "force_unverified": d.force_unverified, "error": d.error,
         "created_at": _dt(d.created_at), "approved_at": _dt(d.approved_at),
         "contact": contact_out(c), "company": company_out(c.company, full=False),
@@ -179,6 +187,25 @@ def list_companies(status: str | None = None, limit: int = 300, db: Session = De
     if status:
         q = q.where(Company.status == status)
     return [company_out(c) for c in db.scalars(q)]
+
+
+class HunterLookup(BaseModel):
+    ids: list[int]
+
+
+@router.post("/companies/hunter-lookup")
+def hunter_lookup(body: HunterLookup, db: Session = Depends(get_db)):
+    """One Hunter domain search (1 credit) per selected company."""
+    from app.services.contacts import hunter_lookup_company
+
+    if not get_settings().hunter_api_key:
+        raise HTTPException(400, "HUNTER_API_KEY is not set in .env (restart the backend after adding it)")
+    results = []
+    for cid in dict.fromkeys(body.ids):
+        co = db.get(Company, cid)
+        if co:
+            results.append(hunter_lookup_company(db, co))
+    return {"results": results, "searches_left": quota.remaining(db, "hunter", "search")}
 
 
 @router.get("/companies/{cid}")
@@ -391,7 +418,9 @@ def patch_contact(cid: int, body: ContactPatch, db: Session = Depends(get_db)):
 @router.get("/drafts")
 def list_drafts(status: str = DraftStatus.PENDING, db: Session = Depends(get_db)):
     q = select(Draft).where(Draft.status == status).order_by(Draft.created_at)
-    return [draft_out(d) for d in db.scalars(q)]
+    rank = {Deliverability.VALID: 0, Deliverability.LIKELY: 1, Deliverability.UNVERIFIED: 2, Deliverability.INVALID: 3}
+    drafts = sorted(db.scalars(q), key=lambda d: rank.get(d.contact.deliverability, 2))  # verified first
+    return [draft_out(d) for d in drafts]
 
 
 class DraftEdit(BaseModel):

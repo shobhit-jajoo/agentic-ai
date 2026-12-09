@@ -83,4 +83,8 @@ personal Gmail **only after per-draft approval** in a React dashboard. Design: [
   or near-certain (own-site, Hunter confidence >= 80, catch-all) emails; otherwise the company is `no_contacts`. No Apollo key.
 - Every email carries the resume file as an attachment (`ATTACH_RESUME=true`; `resume_versions.file_data`); sending
   refuses if no file is stored. The recipient can be changed in Review before the first send (re-verified, needs re-approval).
+- Hunter credits (measured 2026-12-10, free plan, 50 credits/month): a domain search costs 1 credit however many
+  emails it returns (bulk upload is no cheaper), a verification costs 0.5. Companies tab: select companies and
+  look them up with Hunter (`POST /companies/hunter-lookup`); `source_meta.hunter` marks searched ones.
+  Review lists verified addresses first.
 - Remote: https://github.com/shobhit-jajoo/agentic-ai

@@ -37,7 +37,7 @@ label.inline { display: inline-flex; gap: 6px; align-items: center; margin-right
 .muted { color: var(--muted); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
 .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
-.toolbar input, .toolbar select { width: auto; min-width: 240px; }
+.toolbar input:not([type=checkbox]), .toolbar select { width: auto; min-width: 240px; }
 .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 .actions input:not([type=checkbox]) { width: 220px; }
 .banner { padding: 8px 12px; border-radius: 6px; margin: 8px 0; }
@@ -71,3 +71,5 @@ input.inline-input { display: inline-block; width: 280px; margin: 0; padding: 3p
 .recipient { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .recipient code { color: var(--text); }
 .attachment { margin-top: 4px; }
+th.check, td.check { width: 34px; padding-right: 0; }
+td.check input, th.check input { width: auto; margin: 0; cursor: pointer; }

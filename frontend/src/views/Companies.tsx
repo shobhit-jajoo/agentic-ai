@@ -9,9 +9,37 @@ export function Companies() {
   const [open, setOpen] = useState<Company | null>(null)
   const [csv, setCsv] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [hideSearched, setHideSearched] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   const load = useCallback(() => { api.get<Company[]>(`/companies${status ? `?status=${status}` : ''}`).then(setRows) }, [status])
   useEffect(load, [load])
+
+  const shown = hideSearched ? rows.filter(c => !c.hunter) : rows
+  const selectable = shown.filter(c => c.domain)
+  const toggle = (id: number) => setSelected(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const allSelected = selectable.length > 0 && selectable.every(c => selected.has(c.id))
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(selectable.map(c => c.id)))
+  const lookup = async () => {
+    const ids = [...selected]
+    const again = rows.filter(c => selected.has(c.id) && c.hunter).length
+    if (!confirm(`Search ${ids.length} companies with Hunter? Uses up to ${ids.length} search credits` +
+      (again ? ` (${again} were already searched).` : '.'))) return
+    setBusy(true); setMsg('Searching Hunter…')
+    try {
+      type R = { name: string; result: string; found?: number; updated?: number; changed?: number; added?: number }
+      const r = await api.post<{ results: R[]; searches_left: number }>('/companies/hunter-lookup', { ids })
+      const ok = r.results.filter(x => x.result === 'ok')
+      const skipped = r.results.filter(x => x.result !== 'ok')
+      const sum = (k: 'found' | 'updated' | 'changed' | 'added') => ok.reduce((a, x) => a + (x[k] ?? 0), 0)
+      setMsg(`Searched ${ok.length}: ${sum('found')} people found, ${sum('updated')} contacts confirmed, ` +
+        `${sum('changed')} emails corrected, ${sum('added')} added · ${r.searches_left} searches left` +
+        (skipped.length ? ` · skipped: ${skipped.map(x => `${x.name} (${x.result})`).join(', ')}` : ''))
+      setSelected(new Set()); load()
+      if (open) openCompany(open.id)
+    } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) }
+  }
 
   const openCompany = (id: number) => api.get<Company>(`/companies/${id}`).then(setOpen)
   const importCsv = async () => {
@@ -35,19 +63,32 @@ export function Companies() {
           <select value={status} onChange={e => setStatus(e.target.value)}>
             {STATUSES.map(s => <option key={s} value={s}>{s || 'all statuses'}</option>)}
           </select>
-          <span className="muted">{rows.length} companies</span>
+          <span className="muted">{shown.length} companies</span>
+          <label className="inline"><input type="checkbox" checked={hideSearched} onChange={e => setHideSearched(e.target.checked)} /> Hide already searched</label>
+          <button className="primary" disabled={busy || selected.size === 0} onClick={lookup}>
+            Look up {selected.size || ''} with Hunter{selected.size ? ` (${selected.size} credit${selected.size > 1 ? 's' : ''})` : ''}
+          </button>
           {status === 'archived' && rows.length > 0 && <button className="danger" onClick={deleteArchived}>Delete all archived</button>}
           {msg && <span className="muted">{msg}</span>}
         </div>
         <table>
-          <thead><tr><th>Company</th><th>Source</th><th>Round</th><th>Status</th></tr></thead>
+          <thead><tr>
+            <th className="check"><input type="checkbox" checked={allSelected} onChange={toggleAll} title="Select all shown" /></th>
+            <th>Company</th><th>Source</th><th>Round</th><th>Status</th><th>Hunter</th>
+          </tr></thead>
           <tbody>
-            {rows.map(c => (
+            {shown.map(c => (
               <tr key={c.id} onClick={() => openCompany(c.id)} className={open?.id === c.id ? 'selected' : ''}>
+                <td className="check" onClick={e => e.stopPropagation()}>
+                  <input type="checkbox" disabled={!c.domain} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
+                </td>
                 <td><b>{c.name}</b><div className="muted small">{c.domain ?? 'no website yet'}</div></td>
                 <td>{c.source}</td>
                 <td>{c.funding_stage ?? '–'} {c.funding_amount ?? ''}<div className="muted small">{c.funding_date ?? ''}</div></td>
                 <td><span className={`pill c-${c.status}`}>{c.status}</span></td>
+                <td>{c.hunter
+                  ? <><span className="pill d-valid">searched</span><div className="muted small">{new Date(c.hunter.searched_at).toLocaleDateString()} · {c.hunter.found} found</div></>
+                  : <span className="muted small">not searched</span>}</td>
               </tr>
             ))}
           </tbody>

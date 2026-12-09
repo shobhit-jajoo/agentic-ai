@@ -129,3 +129,60 @@ def test_verify_contact_on_demand(db, contact, monkeypatch):
 
     monkeypatch.setattr(contacts_svc, "hunter_verify", lambda db, e: None)
     assert c.post(f"/api/contacts/{contact.id}/verify").status_code == 502
+
+
+def test_hunter_lookup_selected_companies(db, contact, monkeypatch):
+    from app.services import contacts as svc
+    from app.models import Company
+
+    contact.email, contact.email_source, contact.deliverability = "ravikumar@acmepay.com", "pattern", "unverified"
+    d = Draft(contact_id=contact.id, kind="initial", subject="s", body="b", status="approved")
+    db.add(d)
+    db.commit()
+    hits = [
+        svc.Cand(email="ravi@acmepay.com", first="Ravi", last="Kumar", full_name="Ravi Kumar", title="CTO",
+                 role="cto", source="hunter", deliverability="valid", confidence=95, detail={"hunter_verification": "valid"}),
+        svc.Cand(email="neha@acmepay.com", first="Neha", last="Shah", full_name="Neha Shah", title="Co-founder & CEO",
+                 role="founder", source="hunter", deliverability="likely", confidence=85),
+    ]
+    calls = []
+    monkeypatch.setattr(svc, "hunter_domain_search", lambda db, dom: (calls.append(dom), (hits, "{first}"))[1])
+    monkeypatch.setattr("app.api.get_settings", lambda: __import__("app.config", fromlist=["x"]).get_settings()
+                        .model_copy(update={"hunter_api_key": "k"}))
+    c = _client(db)
+    r = c.post("/api/companies/hunter-lookup", json={"ids": [contact.company_id, contact.company_id]}).json()
+    assert calls == ["acmepay.com"]  # one search per company, duplicates ignored
+    res = r["results"][0]
+    assert res["changed"] == 1 and res["updated"] == 1 and res["added"] == 1
+    db.expire_all()
+    assert contact.email == "ravi@acmepay.com" and contact.deliverability == "valid"
+    assert db.get(Draft, d.id).status == "pending_review"  # new address needs re-approval
+    co = db.get(Company, contact.company_id)
+    assert co.source_meta["hunter"]["found"] == 2
+    assert c.get("/api/companies").json()[0]["hunter"]["pattern"] == "{first}"
+
+
+def test_review_lists_verified_first(db, company):
+    from app.models import Contact
+
+    c = _client(db)
+    for i, deliv in enumerate(["unverified", "valid", "likely"]):
+        ct = Contact(company_id=company.id, full_name=f"P {i}", email=f"p{i}@acmepay.com", email_source="x",
+                     deliverability=deliv)
+        db.add(ct)
+        db.flush()
+        db.add(Draft(contact_id=ct.id, kind="initial", subject="s", body="b"))
+    db.commit()
+    assert [x["contact"]["deliverability"] for x in c.get("/api/drafts").json()] == ["valid", "likely", "unverified"]
+
+
+def test_address_warning_follows_current_verification(db, contact):
+    c = _client(db)
+    db.add(Draft(contact_id=contact.id, kind="initial", subject="s", body="b",
+                 warnings=["Email address is an unverified pattern guess - approving requires 'send anyway'", "Number '9'"]))
+    contact.deliverability = "valid"
+    db.commit()
+    assert c.get("/api/drafts").json()[0]["warnings"] == ["Number '9'"]
+    contact.deliverability = "unverified"
+    db.commit()
+    assert any("unverified" in w for w in c.get("/api/drafts").json()[0]["warnings"])

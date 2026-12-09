@@ -1,0 +1,45 @@
+# Local only. Every port is bound to 127.0.0.1 because the dashboard has no login.
+# Postgres data lives in a Docker named volume (inside Docker's VM), not in this OneDrive folder.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: outreach
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-outreach}
+      POSTGRES_DB: outreach
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U outreach"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://outreach:${POSTGRES_PASSWORD:-outreach}@db:5432/outreach
+      SECRETS_DIR: /secrets
+    volumes:
+      # Gmail OAuth client + token, kept outside the repo and OneDrive; read-only in the container.
+      - ${HOST_SECRETS_DIR:?set HOST_SECRETS_DIR in .env}:/secrets:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:5173:80"
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -1,0 +1,41 @@
+[project]
+name = "outreach-agent"
+version = "0.1.0"
+description = "Local AI outreach agent: funded-startup discovery, research, verified contacts, human-approved Gmail outreach"
+authors = [
+    { name = "shobhit", email = "jajooshobhit@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1",
+    "anthropic>=2.18.0",
+    "apscheduler>=3.10,<4",
+    "beautifulsoup4>=4.15.0",
+    "dnspython>=2.9.2",
+    "fastapi>=0.166.0",
+    "feedparser>=6.0.14",
+    "google-api-python-client>=2.204.0",
+    "google-auth>=2.63.4",
+    "google-auth-oauthlib>=1.5.0",
+    "httpx>=0.29.0",
+    "lxml>=6.2.1",
+    "psycopg[binary]>=3.3.10",
+    "pydantic-settings>=2.16.4",
+    "pypdf>=7.3.1",
+    "python-docx>=1.2.0",
+    "python-multipart>=0.0.34",
+    "sqlalchemy>=2.0",
+    "tzdata>=2026.6",
+    "uvicorn[standard]>=0.56.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

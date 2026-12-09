@@ -29,7 +29,7 @@ export function Companies() {
   }
 
   return (
-    <section className="split">
+    <section className={open ? 'split' : ''}>
       <div>
         <div className="toolbar">
           <select value={status} onChange={e => setStatus(e.target.value)}>

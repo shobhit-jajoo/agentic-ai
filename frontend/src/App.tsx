@@ -11,7 +11,11 @@ const TABS = ['Review', 'Companies', 'Tracking', 'Portfolio', 'Do not contact', 
 type Tab = (typeof TABS)[number]
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('Review')
+  const [tab, setTabState] = useState<Tab>(() => {
+    const h = decodeURIComponent(location.hash.slice(1))
+    return (TABS as readonly string[]).includes(h) ? h as Tab : 'Review'
+  })
+  const setTab = (t: Tab) => { setTabState(t); history.replaceState(null, '', `#${encodeURIComponent(t)}`) }
   const [stats, setStats] = useState<Stats | null>(null)
   const [error, setError] = useState<string | null>(null)
 

@@ -66,7 +66,7 @@ function DraftCard({ draft, onDone }: { draft: Draft; onDone: () => void }) {
         <div>
           <h3>{draft.company.name} <span className="muted">· {draft.kind === 'followup' ? 'Follow-up' : 'First email'}</span></h3>
           <div className="meta">
-            {c.full_name ?? c.email} · {c.title ?? c.role} · <code>{c.email}</code>{' '}
+            {c.full_name ?? c.email} · {c.title ?? c.role}{' '}
             <span className={`pill d-${c.deliverability}`}>{c.deliverability}</span>
             <span className="pill">{c.email_source}</span>
             {draft.company.website && <> · <a href={draft.company.website} target="_blank" rel="noreferrer">website</a></>}
@@ -76,27 +76,26 @@ function DraftCard({ draft, onDone }: { draft: Draft; onDone: () => void }) {
         <span className={`pill s-${draft.status}`}>{draft.status.replace('_', ' ')}</span>
       </div>
 
-      <div className="meta">
-        To:{' '}
+      <div className="meta recipient">
+        <span>To:</span>
         {editingTo ? (
           <>
-            <input className="inline-input" value={to} onChange={e => setTo(e.target.value)} autoFocus />{' '}
-            <button className="small primary" disabled={busy || !to.trim() || to.trim().toLowerCase() === c.email} onClick={() => act(changeTo)}>Save recipient</button>{' '}
+            <input className="inline-input" value={to} onChange={e => setTo(e.target.value)} autoFocus />
+            <button className="small primary" disabled={busy || !to.trim() || to.trim().toLowerCase() === c.email} onClick={() => act(changeTo)}>Save recipient</button>
             <button className="small" onClick={() => { setTo(c.email); setEditingTo(false) }}>Cancel</button>
-            <div className="muted small">Checked with Hunter if you have credits left. The draft goes back to review.</div>
           </>
         ) : (
           <>
-            <code>{c.email}</code>{' '}
+            <code>{c.email}</code>
+            {editable && c.deliverability === 'unverified' && <button className="small primary" disabled={busy} onClick={() => act(() => api.post(`/contacts/${c.id}/verify`))}>Verify with Hunter (1 credit)</button>}
             {editable && draft.kind === 'initial' && <button className="small" onClick={() => setEditingTo(true)}>Change recipient</button>}
           </>
         )}
-        <div>
-          {draft.attachment
-            ? <span>📎 {draft.attachment} attached</span>
-            : <span className="banner warn">No resume file to attach: upload your resume again on the Portfolio tab (sending is blocked until then).</span>}
-        </div>
       </div>
+      {editingTo && <div className="muted small">Checked with Hunter if you have credits left. The draft goes back to review.</div>}
+      {draft.attachment
+        ? <div className="meta attachment">📎 {draft.attachment} attached</div>
+        : <div className="banner warn">No resume file to attach: upload your resume again on the Portfolio tab (sending is blocked until then).</div>}
 
       {draft.warnings.length > 0 && (
         <ul className="warnings">{draft.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>

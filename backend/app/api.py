@@ -334,6 +334,32 @@ def _change_contact_email(db: Session, c: Contact, new: str) -> None:
         d.status, d.approved_at, d.force_unverified, d.error = DraftStatus.PENDING, None, False, None
 
 
+@router.post("/contacts/{cid}/verify")
+def verify_contact(cid: int, db: Session = Depends(get_db)):
+    """Check the email with Hunter now (1 verification credit)."""
+    from app.services.contacts import hunter_verify
+
+    c = db.get(Contact, cid)
+    if not c:
+        raise HTTPException(404)
+    if not get_settings().hunter_api_key:
+        raise HTTPException(400, "HUNTER_API_KEY is not set in .env (restart the backend after adding it)")
+    row = quota._row(db, "hunter", "verify")
+    if row.disabled_reason:
+        raise HTTPException(400, f"Hunter verification is turned off this month: {row.disabled_reason}")
+    if quota.remaining(db, "hunter", "verify") <= 0:
+        raise HTTPException(400, "No Hunter verification credits left this month")
+    v = hunter_verify(db, c.email)
+    db.commit()  # keep the credit count and any 'disabled' reason even if we fail below
+    if v is None:
+        reason = quota._row(db, "hunter", "verify").disabled_reason or "Hunter did not answer; try again later"
+        raise HTTPException(502, f"Could not verify: {reason}")
+    c.deliverability = v
+    c.verification_detail = {**(c.verification_detail or {}), "verified": "hunter"}
+    db.commit()
+    return contact_out(c)
+
+
 @router.patch("/contacts/{cid}")
 def patch_contact(cid: int, body: ContactPatch, db: Session = Depends(get_db)):
     c = db.get(Contact, cid)

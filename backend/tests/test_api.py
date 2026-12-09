@@ -112,3 +112,20 @@ def test_change_recipient_in_review(db, contact, monkeypatch):
 
     monkeypatch.setattr(contacts_svc, "hunter_verify", lambda db, e: "invalid")
     assert c.patch(f"/api/contacts/{contact.id}", json={"email": "nobody@acmepay.com"}).status_code == 400
+
+
+def test_verify_contact_on_demand(db, contact, monkeypatch):
+    from app.services import contacts as contacts_svc
+
+    contact.deliverability = "unverified"
+    db.commit()
+    c = _client(db)
+    monkeypatch.setattr("app.api.get_settings",
+                        lambda: __import__("app.config", fromlist=["x"]).get_settings().model_copy(
+                            update={"hunter_api_key": "k"}))
+    monkeypatch.setattr(contacts_svc, "hunter_verify", lambda db, e: "valid")
+    r = c.post(f"/api/contacts/{contact.id}/verify")
+    assert r.status_code == 200 and r.json()["deliverability"] == "valid"
+
+    monkeypatch.setattr(contacts_svc, "hunter_verify", lambda db, e: None)
+    assert c.post(f"/api/contacts/{contact.id}/verify").status_code == 502

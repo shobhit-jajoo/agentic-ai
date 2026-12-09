@@ -95,26 +95,42 @@ class GeminiLLM:
                 time.sleep(wait)
             self._last_call = time.monotonic()
 
-    def _generate(self, model: str, contents, config, attempts: int = 5):
+    def _models_for(self, primary: str) -> list[str]:
+        """Primary first, then the fallbacks. Each model has its own free quota and load."""
+        return list(dict.fromkeys([primary, *self.settings.gemini_fallback_models]))
+
+    def _generate(self, model: str, contents, config, attempts: int = 4):
+        """On 429/5xx, switch to the next model at once; back off only after every model failed."""
         from google.genai import errors
 
-        delay = 15.0
-        for attempt in range(attempts):
-            self._pace()
-            try:
-                return self.client.models.generate_content(model=model, contents=contents, config=config)
-            except errors.APIError as e:
-                retryable = e.code in (429, 500, 503, 504)
-                if not retryable or attempt == attempts - 1:
-                    raise LLMError(f"Gemini API error {e.code}: {str(e)[:300]}") from e
-                log.info("Gemini %s, retrying in %.0fs", e.code, delay)
+        if hasattr(config, "automatic_function_calling"):
+            from google.genai import types
+
+            config.automatic_function_calling = types.AutomaticFunctionCallingConfig(disable=True)
+        models = self._models_for(model) if attempts > 1 else [model]
+        delay, last_err = 20.0, None
+        for round_ in range(attempts):
+            for m in models:
+                self._pace()
+                try:
+                    resp = self.client.models.generate_content(model=m, contents=contents, config=config)
+                    if m != model:
+                        log.info("Gemini: used fallback model %s", m)
+                    return resp
+                except errors.APIError as e:
+                    if e.code not in (429, 500, 503, 504):
+                        raise LLMError(f"Gemini API error {e.code}: {str(e)[:300]}") from e
+                    last_err = e
+                    log.info("Gemini %s on %s, trying next model", e.code, m)
+                except Exception as e:  # network errors
+                    last_err = e
+                    log.info("Gemini request error on %s: %s", m, e)
+            if round_ < attempts - 1:
+                log.info("Gemini: all models busy, waiting %.0fs", delay)
                 time.sleep(delay)
                 delay = min(delay * 2, 120)
-            except Exception as e:  # network errors
-                if attempt == attempts - 1:
-                    raise LLMError(f"Gemini request failed: {e}") from e
-                time.sleep(delay)
-        raise LLMError("Gemini request failed")
+        code = getattr(last_err, "code", "")
+        raise LLMError(f"Gemini API error {code}: {str(last_err)[:300]}") from last_err
 
     def parse(self, schema: type[T], *, system: str, content: str, pdf: bytes | None = None,
               fast: bool = False, effort: str = "medium", max_tokens: int = 8000) -> T:

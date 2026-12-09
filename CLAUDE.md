@@ -71,5 +71,6 @@ personal Gmail **only after per-draft approval** in a React dashboard. Design: [
   are closed to new users; `gemini-flash-latest` does not exist. Google Search grounding returns 429 (not on the free
   plan), so `web_lookup` turns itself off for the session and the pipeline uses free website guessing
   (`research.guess_website`) plus founders extracted from articles (`source_meta.article_people`).
-  `gemini-3.8-flash` sometimes returns 503 (high demand), which `_generate` retries.
+  Gemini models often return 503 (high demand). On 429 or 5xx, `_generate` switches at once to the next model in
+  `GEMINI_FALLBACK_MODELS` (each has its own free quota) and backs off only after all of them fail.
 - Remote: https://github.com/shobhit-jajoo/agentic-ai

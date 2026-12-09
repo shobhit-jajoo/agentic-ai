@@ -58,3 +58,14 @@ def test_gemini_bad_output_raises(monkeypatch):
     llm, _ = _llm(["not json"], monkeypatch)
     with pytest.raises(LLMError):
         llm.parse(FilterVerdict, system="s", content="c")
+
+
+def test_gemini_switches_model_on_503(monkeypatch):
+    busy = errors.ServerError(503, {"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}})
+    ok = json.dumps({"website_matches_company": True, "fit": True, "has_tech_product": True,
+                     "likely_needs_backend": True, "reason": "x"})
+    llm, models = _llm([busy, ok], monkeypatch)
+    llm.parse(FilterVerdict, system="s", content="c", fast=True)
+    used = [c["model"] for c in models.calls]
+    assert used[0] != used[1]  # moved to a different model instead of waiting
+    assert models.calls[0]["config"].automatic_function_calling.disable is True

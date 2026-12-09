@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.8-flash"  # research + drafting
     gemini_model_fast: str = "gemini-3.5-flash-lite"  # extraction / filter / reply classification
+    # Tried in order when a model is overloaded (503) or out of free quota (429)
+    gemini_fallback_models: list[str] = [
+        "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.7-flash", "gemini-3.8-flash",
+    ]
     gemini_min_interval_seconds: float = 7.0  # pacing for free-tier requests-per-minute limits
 
     # Claude (only if LLM_PROVIDER=anthropic). The SDK reads ANTHROPIC_API_KEY itself.
